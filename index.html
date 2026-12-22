@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Legend Of Black Crystal</title>
+<meta name="claude:search" content="A 3D space defence arcade game. You steer the guardian ship Marsas around Earth, shoot asteroids, raise magical shields, collect crystal fragments and fight bosses. Includes a story mode and an endless mode.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&display=swap">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #02030a; color: #cfd3dc; font-family: Michroma, "Segoe UI", sans-serif; user-select: none; }
+  #stage { position: fixed; inset: 0; touch-action: none; }
+  [hidden] { display: none !important; }
+  .r { color: #ff3b3b; } .g { color: #3fd45a; } .b { color: #2aa7e0; } .y { color: #ffd21e; } .v { color: #c58cff; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; font-size: clamp(8px, min(1.15vw, 2vh), 17px); text-transform: uppercase; text-shadow: 0 0 6px #000, 0 0 2px #000; }
+  .side { position: absolute; display: flex; flex-direction: column; align-items: center; gap: .9em; width: 19em; }
+  .side b, .big { font-weight: 400; display: block; text-align: center; }
+  #left { left: 1.5%; bottom: 3%; }
+  #right { right: 1.5%; top: 18%; }
+  #left .score { font-size: 1.6em; }
+  .stats { align-self: flex-start; padding-left: 1.5em; color: #c9a21c; display: flex; flex-direction: column; gap: .5em; margin-top: .8em; }
+  .stats span { color: #2aa7e0; }
+  #missiles::after { content: "❙"; color: #ffae40; }
+  #missiles[data-n="2"]::after { content: "❙ ❙"; color: #c04cff; }
+  #missiles[data-n="3"]::after { content: "❙ ❙ ❙"; color: #35e6e0; }
+  #top { position: absolute; left: 50%; top: 2%; transform: translateX(-50%); text-align: center; font-size: 1.15em; width: 24em; }
+  #goal { height: .35em; margin: .6em auto 0; width: 14em; background: #ffffff1c; border-radius: 1em; overflow: hidden; }
+  #goal i { display: block; height: 100%; width: 0; }
+  #forming { position: absolute; left: 0; right: 0; top: 34%; text-align: center; color: #2fbf4a; font-size: 1.8em; }
+  #growth-line { position: absolute; right: 2%; bottom: 8%; color: #3fd45a; }
+  #growth-line span { color: #eee; }
+  #ext { position: absolute; right: 2%; bottom: 4%; color: #ff7b7b; }
+  #toast { position: fixed; left: 8%; right: 8%; top: 24%; text-align: center; font-size: clamp(11px, 1.8vw, 22px); text-transform: uppercase; opacity: 0; transition: opacity .3s; pointer-events: none; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+  #toast.show { opacity: 1; }
+  #boss { position: absolute; left: 50%; top: 13%; transform: translateX(-50%); width: min(34em, 46vw); text-align: center; font-size: .9em; }
+  #boss .bar { height: .5em; margin-top: .4em; background: #ffffff20; } #boss .bar i { display: block; height: 100%; }
+  .gems { display: flex; gap: .5em; height: 1.8em; }
+  .gem { display: inline-block; width: .9em; height: 1.7em; background: #ffffff22; clip-path: polygon(50% 0, 100% 35%, 80% 80%, 50% 100%, 20% 80%, 0 35%); flex: none; }
+  .gem.on { background: linear-gradient(105deg, #fff 0, var(--c) 40%, color-mix(in srgb, var(--c) 55%, #000) 100%); }
+
+  #bottom { position: absolute; left: 50%; bottom: 1.5%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .4em; }
+  #shields { display: flex; gap: 1.1em; }
+  .shield { pointer-events: auto; background: none; border: 0; color: var(--c); font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: .3em; opacity: .55; }
+  .shield.ready { opacity: 1; }
+  .orb { position: relative; width: 3.6em; height: 3.6em; border-radius: 50%; border: 2px solid var(--c); background: radial-gradient(circle, color-mix(in srgb, var(--c) 45%, transparent), #000c); overflow: hidden; display: grid; place-items: center; }
+  .ready .orb { box-shadow: 0 0 14px var(--c); }
+  .orb i { position: absolute; left: 0; right: 0; bottom: 0; background: #000c; }
+  .orb em { position: relative; font-style: normal; font-size: .75em; color: #fff; }
+  kbd { font: inherit; }
+  #beamhint { color: #ffe14a; font-size: .85em; }
+
+  #overlay { position: fixed; inset: 0; overflow: auto; background: #000000d9; display: flex; padding: 24px 16px; z-index: 5; }
+  #overlay.title { background: linear-gradient(#000000e6 0, #000000a0 65%, #00000020); }
+  .panel { margin: auto; width: min(760px, 100%); text-align: center; }
+  .wide .panel { width: min(1100px, 100%); }
+  h1 { font-weight: 400; font-size: clamp(28px, 6vw, 66px); text-transform: uppercase; color: #fff; text-shadow: 0 0 12px #9a4cff, 0 0 40px #6a2ccc; margin-bottom: 14px; }
+  .over { text-transform: uppercase; letter-spacing: .35em; color: #ffd21e; font-size: clamp(11px, 1.8vw, 18px); margin-bottom: 6px; }
+  h2 { font-weight: 400; text-transform: uppercase; color: #fff; margin-bottom: 18px; font-size: clamp(18px, 3vw, 30px); }
+  h2.y { color: #ffd21e; } h2.r { color: #ff3b3b; }
+  .quote, .dim { font-size: 11px; color: #9aa0b0; line-height: 1.8; margin: 8px 0 18px; }
+  .col { display: flex; flex-direction: column; gap: 10px; align-items: center; margin-bottom: 18px; }
+  .col .btn { width: min(380px, 100%); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 16px; }
+  .btn { font: inherit; font-size: 12px; text-transform: uppercase; color: #fff; background: #000a; border: 2px solid #ffffffaa; border-radius: 4px; padding: 11px 18px; cursor: pointer; }
+  .btn small { display: block; font-size: 8px; opacity: .65; margin-top: 4px; }
+  .btn.primary { border-color: #ffd21e; color: #ffd21e; }
+  .btn:hover, .btn:focus-visible { background: #ffffff22; outline: none; box-shadow: 0 0 12px currentColor; }
+  .text { line-height: 1.9; font-size: clamp(11px, 1.45vw, 14px); user-select: text; }
+  .text p { margin-bottom: 13px; }
+  .text.blue { color: #2bb4ee; }
+  .text b { font-weight: 400; }
+  .sig { display: block; text-align: right; }
+  dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; margin-bottom: 16px; }
+  dt { text-align: right; color: #9aa0b0; } dd { text-align: left; color: #fff; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  article { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 10px; line-height: 1.6; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); border-radius: 8px; padding: 14px; text-transform: uppercase; }
+  article b { font-weight: 400; font-size: 12px; color: var(--c); } article u { text-decoration: none; color: #fff; }
+  .dot { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--c); background: color-mix(in srgb, var(--c) 30%, #000); flex: none; }
+  article .gem { font-size: 18px; }
+  .map { position: relative; height: max(520px, 66vh); text-align: left; }
+  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .map polyline { fill: none; stroke: #ffffff80; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .guardian { position: absolute; display: flex; gap: 10px; align-items: center; font-size: clamp(8px, 1vw, 11px); text-transform: uppercase; color: var(--c); line-height: 1.65; }
+  .guardian i { width: 5.5em; height: 5.5em; flex: none; border-radius: 50%; background: radial-gradient(ellipse 50% 16% at 50% 50%, #fff, var(--c) 45%, transparent 100%), radial-gradient(circle, color-mix(in srgb, var(--c) 35%, #000), #000 70%); transform: rotate(-24deg); }
+  .guardian b, .guardian span, .guardian strong { display: block; font-weight: 400; }
+  .guardian.fallen { opacity: .5; }
+  #cinema { position: fixed; inset: 0; z-index: 4; }
+  @media (max-width: 800px) {
+    .map { height: auto; } .map svg { display: none; } .guardian { position: static; margin-bottom: 14px; }
+  }
+  @media (max-aspect-ratio: 1/1) {
+    #hud { font-size: 2.3vw; }
+    .side { width: 14em; gap: .5em; } #left { bottom: auto; top: 14%; } #right { top: 14%; }
+    #growth-line { bottom: 12%; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="hud" hidden>
+  <div id="top">
+    <b class="big">Population</b><b class="big g" id="pop">0</b>
+    <div id="goal"><i id="goalfill"></i></div>
+  </div>
+  <div id="boss" hidden><span id="bossname"></span><div class="bar"><i id="bossfill"></i></div></div>
+  <div id="forming">Life to form<div id="count">3</div></div>
+
+  <div class="side" id="left">
+    <div><b class="score">Score</b><b class="score y" id="score">0</b></div>
+    <div><b>Population points</b><b id="ppop"></b></div>
+    <div><b>Population lost points</b><b class="b" id="plost"></b></div>
+    <div><b>Earth hit points</b><b class="b" id="phit"></b></div>
+    <div><b>Next tribute</b><b class="b" id="pnext"></b></div>
+    <div class="stats">
+      <div>Marsas speed: <span id="speed"></span></div>
+      <div>Fire rate: <span id="rate"></span></div>
+      <div>Missiles: <span id="missiles" data-n="1"></span></div>
+    </div>
+  </div>
+
+  <div class="side" id="right">
+    <div><b class="b">Shield points</b><b id="energy"></b></div>
+    <div><b>Most population</b><b class="g" id="best"></b></div>
+    <div><b>Population lost</b><b id="lost"></b></div>
+    <div><b>Earth hits</b><b class="g" id="hits"></b></div>
+    <div><b>Earth hit streak</b><b id="streak"></b></div>
+    <div><b>Asteroids destroyed</b><b class="g" id="destroyed"></b></div>
+    <div><b>Crystal fragments</b></div>
+    <div class="gems" id="frags"></div>
+  </div>
+
+  <div id="growth-line">Growth rate: <span id="growth"></span></div>
+  <div id="ext"></div>
+  <div id="bottom">
+    <div id="beamhint" hidden>Hold F / right mouse: crystal beam</div>
+    <div id="shields"></div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+<canvas id="cinema" hidden></canvas>
+<div id="overlay"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/world.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

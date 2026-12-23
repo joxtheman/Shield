@@ -348,7 +348,13 @@
     if (screen !== 'playing') return;
     const s = unlocked().find(x => x.id === id);
     if (!s) return;
-    if (id === 'master') { toast(`${s.name} is timeless. It is always on.`, s.color, 2); return; }
+    if (id === 'master') {
+      // only while testing can the timeless shield be switched off and on
+      if (tools.hidden && !G.tested && !test.noMaster) { toast(`${s.name} is timeless. It is always on.`, s.color, 2); return; }
+      $('t-master').click();
+      toast(`${s.name} ${test.noMaster ? 'off (test)' : 'on'}`, s.color, 1.5);
+      return;
+    }
     const ready = test.free || (G.energy >= s.cost && !(G.cooldowns[id] > 0));
     if (G.forming || !ready) { Sound.denied(); return; }
     if (!test.free) { G.energy -= s.cost; G.cooldowns[id] = s.cooldown; }

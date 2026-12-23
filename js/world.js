@@ -41,88 +41,266 @@ const World = (() => {
   function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
   const texture = c => { const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t; };
 
-  /* ---------- sky with a Milky Way band ---------- */
-  (function sky() {
-    const c = canvas(2048, 1152), g = c.getContext('2d');
-    g.fillStyle = '#02030a'; g.fillRect(0, 0, c.width, c.height);
-    g.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 900; i++) {
-      const t = Math.random(), x = t * c.width, spread = (Math.random() - 0.5) * (Math.random() * 320);
-      const y = c.height * (0.2 + 0.28 * t) + spread;
-      const rad = 20 + Math.random() * 90, warm = Math.max(0, 1 - Math.abs(t - 0.12) * 4);
-      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
-      gr.addColorStop(0, `rgba(${60 + warm * 90},${75 + warm * 30},${120 - warm * 60},0.035)`);
-      gr.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  /* ---------- painting on the graphics card ---------- */
+  // Planets and skies are drawn by shaders into textures, so they stay sharp without any image files.
+  const bakeScene = new THREE.Scene(), bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const bakeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  bakeScene.add(bakeQuad);
+  function bake(material, target) {
+    bakeQuad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(bakeScene, bakeCam);
+    renderer.setRenderTarget(null);
+  }
+  const bakeVertex = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }';
+  const rgb = c => new THREE.Vector3(c[0] / 255, c[1] / 255, c[2] / 255);
+
+  const NOISE = `
+    vec4 perm(vec4 x){ return mod(((x*34.0)+1.0)*x, 289.0); }
+    float snoise(vec3 v){
+      const vec2 C=vec2(1.0/6.0,1.0/3.0);
+      vec3 i=floor(v+dot(v,C.yyy)), x0=v-i+dot(i,C.xxx);
+      vec3 g=step(x0.yzx,x0.xyz), l=1.0-g, i1=min(g.xyz,l.zxy), i2=max(g.xyz,l.zxy);
+      vec3 x1=x0-i1+C.xxx, x2=x0-i2+C.yyy, x3=x0-0.5;
+      i=mod(i,289.0);
+      vec4 p=perm(perm(perm(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+      vec4 j=p-49.0*floor(p/49.0), x_=floor(j/7.0), y_=floor(j-7.0*x_);
+      vec4 x=(x_*2.0+0.5)/7.0-1.0, y=(y_*2.0+0.5)/7.0-1.0, h=1.0-abs(x)-abs(y);
+      vec4 b0=vec4(x.xy,y.xy), b1=vec4(x.zw,y.zw);
+      vec4 s0=floor(b0)*2.0+1.0, s1=floor(b1)*2.0+1.0, sh=-step(h,vec4(0.0));
+      vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy, a1=b1.xzyw+s1.xzyw*sh.zzww;
+      vec3 p0=vec3(a0.xy,h.x), p1=vec3(a0.zw,h.y), p2=vec3(a1.xy,h.z), p3=vec3(a1.zw,h.w);
+      vec4 norm=1.79284291400159-0.85373472095314*vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3));
+      p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+      vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m*=m;
+      return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
     }
-    for (let i = 0; i < 4200; i++) {
-      const band = i < 2400, x = Math.random() * c.width;
-      const y = band ? c.height * (0.2 + 0.28 * x / c.width) + (Math.random() - 0.5) * Math.random() * 500 : Math.random() * c.height;
-      const s = Math.random() < 0.985 ? Math.random() * 1.3 + 0.3 : 2.6;
-      g.fillStyle = `rgba(${200 + Math.random() * 55},${210 + Math.random() * 45},255,${0.25 + Math.random() * 0.7})`;
-      g.fillRect(x, y, s, s);
-    }
-    scene.background = texture(c);
-  })();
-  const homeSky = scene.background;
+    float fbm(vec3 p){ float s=0.0, a=0.5; for(int i=0;i<8;i++){ s+=a*snoise(p); p=p*2.03+17.1; a*=0.52; } return s; }
+    float fbm3(vec3 p){ return 0.5*snoise(p)+0.25*snoise(p*2.03+5.0)+0.125*snoise(p*4.1+9.0); }
+    float hash(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+  `;
+
+  /* ---------- planets ---------- */
+  const EARTH_LOOK = {
+    seed: 5, scale: 1.7, sea: 0.505, seaColor: [18, 78, 150], land: [[46, 100, 44], [112, 96, 62], [205, 200, 190]], cap: 0.9, capColor: [232, 240, 248],
+    dry: [178, 146, 88], city: [255, 190, 100], clouds: { color: '#ffffff', amount: 1, stretch: 2 },
+  };
+
+  const planetMat = new THREE.ShaderMaterial({
+    vertexShader: bakeVertex,
+    uniforms: {
+      mode: { value: 0 }, seed: { value: 0 }, scale: { value: 2 }, sea: { value: 0.5 }, seaColor: { value: new THREE.Vector3() },
+      land0: { value: new THREE.Vector3() }, land1: { value: new THREE.Vector3() }, land2: { value: new THREE.Vector3() },
+      cap: { value: 0 }, capColor: { value: new THREE.Vector3() }, dry: { value: new THREE.Vector3() }, dryAmount: { value: 0 },
+      crackColor: { value: new THREE.Vector3() }, crackWidth: { value: 0 }, hot: { value: 0 }, riverColor: { value: new THREE.Vector3() }, rivers: { value: 0 },
+      city: { value: new THREE.Vector3() }, bands: { value: 0 }, stretch: { value: 2 }, amount: { value: 1 },
+    },
+    fragmentShader: `uniform int mode; uniform float seed, scale, sea, cap, dryAmount, crackWidth, hot, rivers, bands, stretch, amount;
+      uniform vec3 seaColor, land0, land1, land2, capColor, dry, crackColor, riverColor, city; varying vec2 vUv;
+      ${NOISE}
+      void main(){
+        float phi=vUv.x*6.2831853, lat=(vUv.y-0.5)*3.14159265;
+        vec3 p=vec3(-cos(phi)*cos(lat), sin(lat), sin(phi)*cos(lat));
+        vec3 off=vec3(seed*1.37, seed*0.71, seed*2.11);
+        if(mode==2){                       // clouds, swirled by warping the noise
+          vec3 q=p*vec3(2.6,2.6*stretch,2.6)+off;
+          q+=0.55*vec3(fbm3(q*0.9), fbm3(q*0.9+31.0), fbm3(q*0.9+67.0));
+          float c=smoothstep(0.0,0.6,fbm(q))*amount;
+          gl_FragColor=vec4(1.0,1.0,1.0,c*0.92); return;
+        }
+        vec3 q=p*scale+off;
+        q+=0.28*vec3(fbm3(q*1.7), fbm3(q*1.7+19.0), fbm3(q*1.7+43.0));
+        float moist=fbm3(p*3.5+off*2.0);
+        float e=0.495+fbm(q)*0.3;
+        if(bands>0.0) e+=sin(p.y*22.0+moist*11.0)*bands*0.3;
+        bool land=e>sea;
+        float hi=clamp((e-sea)*4.2,0.0,1.0);
+        float ridge=1.0-abs(snoise(q*4.0)); ridge*=ridge*smoothstep(0.08,0.5,hi);
+        float fine=fbm3(p*38.0+off);
+        vec3 col;
+        if(land){
+          float t=clamp(hi*0.8+ridge*0.55-0.12,0.0,1.0);
+          col = t<0.5 ? mix(land0,land1,t*2.0) : mix(land1,land2,t*2.0-1.0);
+          col=mix(col,dry,dryAmount*smoothstep(0.0,0.22,-moist+0.06)*(1.0-smoothstep(0.35,0.75,abs(p.y)))*(1.0-t));
+          col*=0.95+moist*0.45+fine*0.35;
+        } else {
+          float shallow=smoothstep(sea-0.07,sea,e);
+          col=seaColor*(0.55+0.55*shallow*shallow+fine*0.08);
+        }
+        float vein=abs(snoise(q*3.2+7.0)+0.35*snoise(q*8.0));
+        float crack=land && crackWidth>0.0 ? 1.0-smoothstep(crackWidth*0.8,crackWidth*2.2,vein) : 0.0;
+        col=mix(col,crackColor,crack);
+        if(land && rivers>0.5) col=mix(col,riverColor,1.0-smoothstep(0.02,0.06,vein));
+        bool ice=cap>0.0 && abs(p.y)+moist*0.16+fine*0.09>cap;
+        if(ice) col=capColor*(0.93+fine*0.2);
+        if(mode==1){                       // the night side: cities and lava
+          vec3 glow=vec3(0.0);
+          if(land && !ice){
+            float town=smoothstep(0.02,0.25,fbm3(p*8.0+off))*(1.0-smoothstep(0.1,0.7,hi));
+            glow=city*town*step(0.72,hash(floor(p*330.0)));
+          }
+          if(hot>0.5) glow=max(glow, land ? crackColor*crack : col*(0.8+0.5*fbm3(p*11.0)));
+          gl_FragColor=vec4(glow,1.0); return;
+        }
+        float height = land && !ice ? 0.06+0.55*hi+0.35*ridge+fine*0.06 : (ice && land ? 0.3 : 0.0);
+        gl_FragColor=vec4(col,height);
+      }`,
+  });
+
+  const big = renderer.capabilities.maxTextureSize >= 4096 && Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1) >= 1400;
+  function surface(w) {
+    const t = new THREE.WebGLRenderTarget(w, w / 2, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    t.texture.wrapS = THREE.RepeatWrapping;
+    t.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+  function paintPlanet(L, p = { day: surface(big ? 4096 : 2048), night: surface(2048), clouds: surface(2048) }) {
+    const u = planetMat.uniforms;
+    u.seed.value = L.seed; u.scale.value = L.scale; u.sea.value = L.sea; u.seaColor.value = rgb(L.seaColor);
+    u.land0.value = rgb(L.land[0]); u.land1.value = rgb(L.land[1]); u.land2.value = rgb(L.land[2]);
+    u.cap.value = L.cap || 0; u.capColor.value = rgb(L.capColor || [240, 244, 250]);
+    u.dry.value = rgb(L.dry || [0, 0, 0]); u.dryAmount.value = L.dry ? 1 : 0;
+    u.crackColor.value = rgb(L.cracks ? L.cracks.color : [0, 0, 0]); u.crackWidth.value = L.cracks ? L.cracks.width : 0;
+    u.hot.value = L.cracks && !L.cracks.cold ? 1 : 0;
+    u.riverColor.value = rgb(L.rivers || [0, 0, 0]); u.rivers.value = L.rivers ? 1 : 0;
+    u.city.value = rgb(L.city || [0, 0, 0]); u.bands.value = L.bands || 0;
+    u.stretch.value = L.clouds.stretch; u.amount.value = L.clouds.amount;
+    [p.day, p.night, p.clouds].forEach((target, mode) => { u.mode.value = mode; bake(planetMat, target); });
+    return p;
+  }
+
+  /* ---------- skies ---------- */
+  // painted at the exact size of the window, so every star is a crisp point
+  const SHAPES = ['band', 'spiral', 'tail', 'loose', 'sombrero', 'clouds', 'aurora'];
+  const HOME_SKY = { shape: 'band', base: '#02030a', a: [70, 90, 150], b: [190, 130, 90], star: [215, 225, 255] };
+  const skyMat = new THREE.ShaderMaterial({
+    vertexShader: bakeVertex,
+    uniforms: { shape: { value: 0 }, base: { value: new THREE.Color() }, a: { value: new THREE.Vector3() }, b: { value: new THREE.Vector3() }, star: { value: new THREE.Vector3() }, px: { value: 1 } },
+    fragmentShader: `uniform int shape; uniform vec3 base, a, b, star; uniform float px; varying vec2 vUv;
+      ${NOISE}
+      vec3 spiral(vec2 s, vec2 c, float size, float flat_, float tilt, float arms, float wild){
+        vec2 d=s-c; float cs=cos(tilt), sn=sin(tilt);
+        vec2 q=vec2(d.x*cs+d.y*sn, -d.x*sn+d.y*cs); q.y/=flat_;
+        float r=length(q)/size, ang=atan(q.y,q.x);
+        float n=fbm(vec3(q/70.0,3.0)), m=fbm(vec3(q/22.0,8.0));
+        float arm=pow(0.5+0.5*cos(arms*(ang-r*4.5+n*wild)),3.0);
+        float body=(arm*0.85+0.12)*exp(-r*r*2.2)*clamp(0.65+n+m*0.9,0.0,1.6);
+        return mix(b,a,smoothstep(0.08,0.55,r))*body*0.85 + vec3(1.0,0.94,0.85)*(exp(-r*r*28.0)*0.9+exp(-r*r*6.0)*0.16);
+      }
+      // one layer of stars on a grid of screen pixels
+      float stars(float cell, float rare, float radius){
+        vec2 g=gl_FragCoord.xy/(cell*px), id=floor(g);
+        float h=hash(vec3(id,cell));
+        if(h<rare) return 0.0;
+        vec2 at=vec2(hash(vec3(id,1.7)), hash(vec3(id,4.2)))*0.7+0.15;
+        float d=length(g-id-at)*cell;
+        return smoothstep(radius,radius*0.25,d)*(0.35+0.65*hash(vec3(id,9.1)));
+      }
+      void main(){
+        vec2 s=vec2(vUv.x*2048.0, (1.0-vUv.y)*1152.0);    // same layout on every screen
+        vec3 col=base; float dense=0.0;
+        if(shape==0){
+          float y=1152.0*(0.2+0.28*s.x/2048.0), d=(s.y-y)/150.0;
+          float n=fbm(vec3(s/190.0,1.0)), dust=fbm(vec3(s/80.0,5.0));
+          float g=exp(-d*d)*clamp(0.5+n*1.3,0.0,1.3);
+          float warm=clamp(1.0-abs(s.x-250.0)/520.0,0.0,1.0);
+          col+=mix(a,b,warm)*g*0.34;
+          col*=1.0-0.6*smoothstep(0.0,0.35,dust)*exp(-d*d*5.0);
+          dense=exp(-d*d);
+        } else if(shape==1){ col+=spiral(s, vec2(1320.0,330.0), 520.0, 0.42, -0.4, 2.0, 1.2);
+        } else if(shape==3){ col+=spiral(s, vec2(700.0,340.0), 430.0, 0.75, 0.3, 3.0, 3.0);
+        } else if(shape==2){
+          col+=spiral(s, vec2(620.0,330.0), 250.0, 0.6, 0.5, 2.0, 1.4);
+          float t=(s.x-760.0)/1150.0;
+          if(t>-0.1 && t<1.0){
+            float y=380.0+sin(t*2.4)*220.0+fbm3(vec3(s/90.0,2.0))*40.0, d=(s.y-y)/(16.0+44.0*(1.0-clamp(t,0.0,1.0)));
+            col+=mix(a,b,smoothstep(0.2,0.8,t))*exp(-d*d)*smoothstep(-0.1,0.1,t)*(1.0-t*0.75)*clamp(0.7+fbm(vec3(s/35.0,4.0))*1.4,0.0,1.5)*0.6;
+          }
+        } else if(shape==4){
+          vec2 q=s-vec2(1024.0,360.0);
+          float n=fbm(vec3(q.x/160.0,q.y/45.0,2.0));
+          col+=a*exp(-(q.x*q.x/490000.0+q.y*q.y/4200.0))*clamp(0.8+n,0.0,1.6)*0.75;
+          col+=b*exp(-(q.x*q.x/70000.0+q.y*q.y/11000.0))*0.42;
+          float lane=(q.y-26.0+q.x*q.x/22000.0+fbm3(vec3(s/45.0,7.0))*16.0)/15.0;
+          col*=1.0-0.88*exp(-lane*lane)*(1.0-smoothstep(550.0,900.0,abs(q.x)));
+          dense=exp(-q.y*q.y/20000.0)*0.6;
+        } else if(shape==5){
+          vec3 q=vec3(s/360.0,3.0);
+          q.xy+=0.7*vec2(fbm3(q*1.3), fbm3(q*1.3+27.0));
+          float n=fbm(q), m=fbm(q*1.7+13.0);
+          col+=mix(a,b,smoothstep(-0.2,0.35,m))*smoothstep(-0.05,0.7,n)*0.55;
+          col*=1.0-0.5*smoothstep(0.1,0.5,fbm(q*3.0+41.0));
+        } else {
+          for(int i=0;i<5;i++){
+            float k=float(i);
+            float y=130.0+k*125.0+fbm3(vec3(s.x/520.0,k*7.0,1.0))*230.0, d=y-s.y;
+            float rays=pow(0.5+0.5*snoise(vec3(s.x/17.0+d/160.0,k*9.0,s.y/900.0)),2.0)*1.5+0.12;
+            float patchy=smoothstep(-0.35,0.35,snoise(vec3(s.x/340.0,k*5.0,4.0)));
+            col+=(mod(k,2.0)<0.5 ? b : a)*smoothstep(-40.0,24.0,d)*exp(-max(d,0.0)/95.0)*rays*patchy*0.24;
+          }
+        }
+        float twinkle=stars(6.0,0.93-dense*0.12,0.9)*0.7 + stars(19.0,0.9,1.4) + stars(90.0,0.82,2.4);
+        vec2 g=gl_FragCoord.xy/(90.0*px), id=floor(g);
+        if(hash(vec3(id,90.0))>=0.82){
+          float d=length(g-id-vec2(hash(vec3(id,1.7)),hash(vec3(id,4.2)))*0.7-0.15)*90.0;
+          col+=star*exp(-d*d/40.0)*0.12;
+        }
+        col+=star*twinkle;
+        gl_FragColor=vec4(col+(hash(vec3(gl_FragCoord.xy,0.0))-0.5)/255.0,1.0);
+      }`,
+  });
+  const skyTarget = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+  let skySpec = HOME_SKY;
+  function paintSky() {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2()), u = skyMat.uniforms;
+    skyTarget.setSize(size.x, size.y);
+    u.shape.value = SHAPES.indexOf(skySpec.shape);
+    u.base.value.set(skySpec.base);
+    u.a.value = rgb(skySpec.a); u.b.value = rgb(skySpec.b); u.star.value = rgb(skySpec.star);
+    u.px.value = renderer.getPixelRatio();
+    bake(skyMat, skyTarget);
+    scene.background = skyTarget.texture;
+  }
 
   /* ---------- Earth ---------- */
   const earth = new THREE.Group();
   earth.position.copy(EARTH);
   scene.add(earth);
-  const W = 1024, H = 512;
-  const day = canvas(W, H), night = canvas(W, H), clouds = canvas(W, H);
-  (function paint() {
-    const dg = day.getContext('2d'), ng = night.getContext('2d'), cg = clouds.getContext('2d');
-    const d = dg.createImageData(W, H), n = ng.createImageData(W, H), cl = cg.createImageData(W, H);
-    for (let j = 0; j < H; j++) {
-      const lat = (j / H - 0.5) * Math.PI, cy = Math.sin(lat), cr = Math.cos(lat);
-      for (let i = 0; i < W; i++) {
-        const lon = (i / W) * Math.PI * 2, x = Math.cos(lon) * cr, z = Math.sin(lon) * cr;
-        const e = fbm(x * 2.1 + 5, cy * 2.1 + 5, z * 2.1 + 5, 6);
-        const dry = fbm(x * 4 + 20, cy * 4 + 20, z * 4 + 20, 3);
-        const ice = Math.abs(cy) + (dry - 0.5) * 0.25 > 0.88;
-        const land = e > 0.505;
-        let col;
-        if (ice) col = [225, 235, 245];
-        else if (!land) { const s = Math.max(0, 1 - (0.505 - e) * 9); col = [8 + 14 * s, 38 + 70 * s, 90 + 80 * s]; }
-        else {
-          const hi = Math.min(1, (e - 0.505) * 7);
-          col = dry > 0.52 ? [150 - 40 * hi, 126 - 40 * hi, 72 - 20 * hi] : [52 + 70 * hi, 104 - 10 * hi, 46 + 25 * hi];
-        }
-        const k = (j * W + i) * 4;
-        d.data.set([col[0], col[1], col[2], 255], k);
-        const city = land && !ice && fbm(x * 9, cy * 9, z * 9, 3) > 0.53 && hash(i, j, 7) > 0.6;
-        const coast = land ? Math.max(0.35, 1 - (e - 0.505) * 14) : 0;
-        n.data.set(city ? [255 * coast, 190 * coast, 100 * coast, 255] : [0, 0, 0, 255], k);
-        const cv = fbm(x * 3 + 40, cy * 6 + 40, z * 3 + 40, 5);
-        cl.data.set([255, 255, 255, Math.max(0, Math.min(1, (cv - 0.5) * 4.5)) * 225], k);
-      }
-    }
-    dg.putImageData(d, 0, 0); ng.putImageData(n, 0, 0); cg.putImageData(cl, 0, 0);
-  })();
-
+  const home = paintPlanet(EARTH_LOOK);
   const earthMat = new THREE.ShaderMaterial({
-    uniforms: { glowAll: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) }, alien: { value: 0 }, day: { value: texture(day) }, night: { value: texture(night) }, sun: { value: sun }, life: { value: 0 }, flash: { value: 0 } },
-    vertexShader: `varying vec2 vUv; varying vec3 vN; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal);
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-    fragmentShader: `uniform sampler2D day, night; uniform vec3 sun; uniform float life, flash, alien, glowAll; uniform vec3 tint; varying vec2 vUv; varying vec3 vN;
-      void main(){ float l=dot(normalize(vN),sun); float d=smoothstep(-0.15,0.35,l);
-        vec3 base=texture2D(day,vUv).rgb;
+    uniforms: { glowAll: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) }, alien: { value: 0 }, day: { value: home.day.texture }, night: { value: home.night.texture }, sun: { value: sun }, life: { value: 0 }, flash: { value: 0 } },
+    vertexShader: `varying vec2 vUv; varying vec3 vN, vE, vNo, vV;
+      void main(){ vUv=uv;
+        vec3 east=normalize(cross(vec3(0.0,1.0,0.0),normal)+vec3(0.00001,0.0,0.0)), north=cross(normal,east);
+        vN=normalize(mat3(modelMatrix)*normal); vE=normalize(mat3(modelMatrix)*east); vNo=normalize(mat3(modelMatrix)*north);
+        vec4 w=modelMatrix*vec4(position,1.0); vV=cameraPosition-w.xyz;
+        gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `uniform sampler2D day, night; uniform vec3 sun; uniform float life, flash, alien, glowAll; uniform vec3 tint; varying vec2 vUv; varying vec3 vN, vE, vNo, vV;
+      void main(){ vec3 n=normalize(vN); float l0=dot(n,sun); float d=smoothstep(-0.15,0.35,l0);
+        vec4 t=texture2D(day,vUv);
+        // mountains catch the light: tilt the normal by the slope of the height stored in alpha
+        vec2 step_=vec2(1.0/2048.0, 1.0/1024.0);
+        float dx=texture2D(day,vUv+vec2(step_.x,0.0)).a-texture2D(day,vUv-vec2(step_.x,0.0)).a;
+        float dy=texture2D(day,vUv+vec2(0.0,step_.y)).a-texture2D(day,vUv-vec2(0.0,step_.y)).a;
+        vec3 bumped=normalize(n-1.6*(dx*normalize(vE)+dy*normalize(vNo)));
+        float l=max(dot(bumped,sun),0.0)*smoothstep(-0.1,0.15,l0);
+        vec3 base=t.rgb;
         base=mix(base, vec3(dot(base,vec3(0.3,0.55,0.15))*1.5)*tint, alien);
-        vec3 c=base*(0.07+1.15*max(l,0.0));
+        vec3 c=base*(0.07+1.15*l);
+        float water=1.0-smoothstep(0.0,0.04,t.a);
+        c+=vec3(1.0,0.9,0.7)*pow(max(dot(reflect(-sun,n),normalize(vV)),0.0),38.0)*water*(1.0-glowAll)*(1.0-alien)*0.55;
         c+=texture2D(night,vUv).rgb*((1.0-d)*life*1.4*(1.0-glowAll)+glowAll*1.1);
         c+=vec3(1.0,0.25,0.05)*flash*0.6;
         gl_FragColor=vec4(c,1.0); }`,
   });
-  const globe = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), earthMat);
-  const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.012, 96, 64),
-    new THREE.MeshLambertMaterial({ map: texture(clouds), transparent: true, depthWrite: false }));
+  const globe = new THREE.Mesh(new THREE.SphereGeometry(R, 192, 128), earthMat);
+  const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.012, 192, 128),
+    new THREE.MeshLambertMaterial({ map: home.clouds.texture, transparent: true, depthWrite: false }));
   earth.add(globe, cloudMesh);
   earth.rotation.z = -0.25;
 
   function fresnel(color, radius, power, strength, side) {
-    return new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 48), new THREE.ShaderMaterial({
+    return new THREE.Mesh(new THREE.SphereGeometry(radius, 128, 96), new THREE.ShaderMaterial({
       uniforms: { color: { value: new THREE.Color(color) }, time: { value: 0 }, fade: { value: 1 }, power: { value: power }, strength: { value: strength }, wave: { value: side === THREE.FrontSide ? 1 : 0 } },
       vertexShader: `varying vec3 vN, vV, vP; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vP=position; vN=normalize(mat3(modelMatrix)*normal);
         vV=normalize(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }`,
@@ -136,157 +314,86 @@ const World = (() => {
   const atmosphere = fresnel(0x3a7bff, R * 1.035, 2.6, 0.9, THREE.FrontSide);
   earth.add(atmosphere);
 
+  /* ---------- rocky surfaces (asteroids, moons) ---------- */
+  function rockify(material) {
+    material.extensions = { derivatives: true };
+    material.onBeforeCompile = shader => {
+      shader.vertexShader = 'varying vec3 vObj;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vObj=position;');
+      shader.fragmentShader = `varying vec3 vObj;
+        float rh(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+        float rn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
+          return mix(mix(mix(rh(i),rh(i+vec3(1,0,0)),f.x), mix(rh(i+vec3(0,1,0)),rh(i+vec3(1,1,0)),f.x),f.y),
+                     mix(mix(rh(i+vec3(0,0,1)),rh(i+vec3(1,0,1)),f.x), mix(rh(i+vec3(0,1,1)),rh(i+vec3(1,1,1)),f.x),f.y),f.z); }
+        float grain(vec3 p){ return 0.55*rn(p*4.0)+0.3*rn(p*9.0)+0.15*rn(p*21.0); }
+      ` + shader.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb*=0.45+1.1*grain(vObj);')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { float h=grain(vObj*1.3)*0.09;
+            vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx);
+            float det=dot(sx,r1);
+            normal=normalize(abs(det)*normal-sign(det)*(dFdx(h)*r1+dFdy(h)*r2)); }`);
+    };
+    return material;
+  }
+
   /* ---------- the other guardians' planets and skies ---------- */
-  const earthLook = { day: earthMat.uniforms.day.value, night: earthMat.uniforms.night.value, clouds: cloudMesh.material.map };
-  const cache = [];
-  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-
-  function paintPlanet(L) {
-    const w = 768, h = 384, dayC = canvas(w, h), nightC = canvas(w, h), cloudC = canvas(w, h);
-    const d = dayC.getContext('2d').createImageData(w, h), n = nightC.getContext('2d').createImageData(w, h), cl = cloudC.getContext('2d').createImageData(w, h);
-    for (let j = 0; j < h; j++) {
-      const lat = (j / h - 0.5) * Math.PI, cy = Math.sin(lat), cr = Math.cos(lat);
-      for (let i = 0; i < w; i++) {
-        const lon = (i / w) * Math.PI * 2, x = Math.cos(lon) * cr, z = Math.sin(lon) * cr, k = (j * w + i) * 4, s = L.seed;
-        let e = fbm(x * L.scale + s, cy * L.scale + s, z * L.scale + s, 6);
-        const dry = fbm(x * 4 + s * 2, cy * 4, z * 4, 3);
-        if (L.bands) e += Math.sin(cy * 22 + dry * 9) * L.bands * 0.3;
-        const land = e > L.sea;
-        let col, glowing = [0, 0, 0];
-        if (land) {
-          const hi = Math.min(1, (e - L.sea) * 5.5);
-          col = hi < 0.5 ? mix(L.land[0], L.land[1], hi * 2) : mix(L.land[1], L.land[2], hi * 2 - 1);
-          col = col.map(v => v * (0.8 + dry * 0.45));
-        } else col = L.seaColor.map(v => v * (0.55 + Math.max(0, 1 - (L.sea - e) * 8) * 0.6));
-        const vein = 1 - Math.abs(noise(x * 7 + s, cy * 7, z * 7) + noise(x * 15, cy * 15 + s, z * 15) * 0.4 - 0.7) * 2;
-        if (L.cracks && land && vein > 1 - L.cracks.width * 2) { col = L.cracks.color; if (!L.cracks.cold) glowing = L.cracks.color; }
-        if (L.rivers && land && vein > 0.95) col = L.rivers;
-        if (L.cap && Math.abs(cy) + (dry - 0.5) * 0.25 > L.cap) col = L.capColor;
-        if (L.city && land && fbm(x * 9 + s, cy * 9, z * 9, 3) > 0.54 && hash(i, j, s) > 0.6) glowing = L.city.map(v => v * 0.8);
-        if (L.cracks && !L.cracks.cold && !land) glowing = col;
-        d.data.set([col[0], col[1], col[2], 255], k);
-        n.data.set([glowing[0], glowing[1], glowing[2], 255], k);
-        const cv = fbm(x * 3 + s, cy * 3 * L.clouds.stretch, z * 3 + s, 5);
-        cl.data.set([255, 255, 255, Math.max(0, Math.min(1, (cv - 0.52) * 4.5)) * 230 * L.clouds.amount], k);
-      }
-    }
-    dayC.getContext('2d').putImageData(d, 0, 0); nightC.getContext('2d').putImageData(n, 0, 0); cloudC.getContext('2d').putImageData(cl, 0, 0);
-    return { day: texture(dayC), night: texture(nightC), clouds: texture(cloudC) };
-  }
-
-  function paintSky(S) {
-    const c = canvas(2048, 1152), g = c.getContext('2d');
-    g.fillStyle = S.base; g.fillRect(0, 0, c.width, c.height);
-    g.globalCompositeOperation = 'lighter';
-    const blob = (x, y, r, col, a) => {
-      const gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
-    };
-    const scatter = v => (Math.random() - 0.5) * v;
-    // a point on a tilted spiral disc
-    const disc = (cx, cy, ang, rad, flat, tilt) => {
-      const x = Math.cos(ang) * rad, y = Math.sin(ang) * rad * flat;
-      return [cx + x * Math.cos(tilt) - y * Math.sin(tilt), cy + x * Math.sin(tilt) + y * Math.cos(tilt)];
-    };
-    const spiral = (cx, cy, size, flat, tilt, arms, loose) => {
-      blob(cx, cy, size * 0.45, [255, 240, 220], 0.28);
-      for (let i = 0; i < 700; i++) {
-        const t = Math.random(), ang = (i % arms) * (Math.PI * 2 / arms) + t * 4.5 + scatter(loose);
-        const [x, y] = disc(cx, cy, ang, t * size + scatter(size * 0.12), flat, tilt);
-        blob(x, y, 12 + Math.random() * 40, t < 0.4 ? S.b : S.a, 0.07);
-        g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(x + scatter(30), y + scatter(20), 1.5, 1.5);
-      }
-    };
-    if (S.shape === 'spiral') spiral(1320, 330, 520, 0.42, -0.4, 2, 0.5);
-    if (S.shape === 'loose') spiral(700, 340, 430, 0.75, 0.3, 3, 1.4);
-    if (S.shape === 'tail') {
-      spiral(620, 330, 250, 0.6, 0.5, 2, 0.6);
-      for (let i = 0; i < 500; i++) {
-        const t = Math.random();
-        blob(760 + t * 1150 + scatter(40), 380 + Math.sin(t * 2.4) * 220 + scatter(70 * (1 - t)), 10 + (1 - t) * 40, t < 0.5 ? S.a : S.b, 0.07 * (1 - t * 0.6));
-      }
-    }
-    if (S.shape === 'sombrero') {
-      for (let i = 0; i < 800; i++) { const t = scatter(2); blob(1024 + t * 850, 360 + scatter(120 * (1 - Math.abs(t))) , 20 + Math.random() * 60, S.a, 0.05); }
-      for (let i = 0; i < 90; i++) blob(1024 + scatter(300), 340 + scatter(150), 70 + Math.random() * 120, S.b, 0.035);
-      g.globalCompositeOperation = 'source-over';
-      for (let i = 0; i < 700; i++) { const t = scatter(2); blob(1024 + t * 800, 385 + scatter(16) + t * t * -30, 10 + Math.random() * 20, [5, 2, 10], 0.45); }
-      g.globalCompositeOperation = 'lighter';
-    }
-    if (S.shape === 'clouds') {
-      for (let n = 0; n < 9; n++) {
-        const cx = Math.random() * 2048, cy = Math.random() * 800, col = n % 2 ? S.a : S.b;
-        for (let i = 0; i < 90; i++) blob(cx + scatter(380), cy + scatter(260), 30 + Math.random() * 110, col, 0.033);
-      }
-    }
-    if (S.shape === 'aurora') {
-      for (let n = 0; n < 5; n++) {
-        const y0 = 130 + n * 120, col = n % 2 ? S.a : S.b;
-        for (let x = 0; x < 2048; x += 14) {
-          const y = y0 + Math.sin(x / 210 + n * 2) * 90 + Math.sin(x / 67 + n) * 25;
-          const gr = g.createLinearGradient(0, y - 150, 0, y + 20);
-          gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.85, `rgba(${col[0]},${col[1]},${col[2]},${0.07 + Math.random() * 0.07})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
-          g.fillStyle = gr; g.fillRect(x, y - 150, 15, 170);
-        }
-      }
-    }
-    for (let i = 0; i < 2600; i++) {
-      const s = Math.random() < 0.98 ? Math.random() * 1.4 + 0.3 : 3;
-      g.fillStyle = `rgba(${S.star[0]},${S.star[1]},${S.star[2]},${0.25 + Math.random() * 0.7})`;
-      g.fillRect(Math.random() * 2048, Math.random() * 1152, s, s);
-    }
-    return texture(c);
-  }
-
-  let extras = [];   // rings and moons of the current planet
+  let alien = null;          // only one other planet is kept in memory
+  let extras = [];           // rings and moons of the current planet
   function prepare(index) {
-    if (!cache[index]) cache[index] = { ...paintPlanet(LOOKS[index]), sky: paintSky(LOOKS[index].sky) };
-    return cache[index];
+    if (alien?.index !== index) alien = { ...paintPlanet(LOOKS[index], alien || undefined), index };
+    return alien;
   }
 
   // index = which rescue planet (null for Earth); dead = a planet without life
   function setPlanet(index, dead) {
     extras.forEach(o => o.parent.remove(o));
     extras = [];
-    const L = index === null ? null : LOOKS[index], p = L ? prepare(index) : earthLook, u = earthMat.uniforms;
-    u.day.value = p.day; u.night.value = p.night;
+    const L = index === null ? null : LOOKS[index], p = L ? prepare(index) : home, u = earthMat.uniforms;
+    u.day.value = p.day.texture; u.night.value = p.night.texture;
     u.alien.value = dead ? 0.95 : 0;
     u.tint.value.set(dead ? '#6a6a70' : '#ffffff');
     u.glowAll.value = L && L.cracks && !L.cracks.cold && !dead ? 1 : 0;
-    cloudMesh.material.map = p.clouds;
+    cloudMesh.material.map = p.clouds.texture;
     cloudMesh.material.color.set(L ? L.clouds.color : '#ffffff');
     cloudMesh.visible = !dead;
     atmosphere.material.uniforms.color.value.set(dead ? '#55555f' : L ? L.atmo : '#3a7bff');
-    scene.background = L ? p.sky : homeSky;
     light.color.set(L ? L.light : '#fff2e0');
     ambient.color.set(L ? L.ambient : '#334466');
     globe.rotation.y = L ? index * 1.7 : 0;
+    const sky = L ? L.sky : HOME_SKY;
+    if (sky !== skySpec) { skySpec = sky; paintSky(); }
     if (!L) return;
     if (L.ring) {
       const ring = new THREE.Group();
-      for (let i = 0; i < 7; i++) {
-        const a = R * (L.ring.inner + (L.ring.outer - L.ring.inner) * i / 7), b = a + R * (L.ring.outer - L.ring.inner) / 9;
-        ring.add(new THREE.Mesh(new THREE.RingGeometry(a, b, 128), new THREE.MeshBasicMaterial({ color: dead ? '#55555a' : L.ring.color, transparent: true, opacity: 0.22 + (i % 3) * 0.17, side: THREE.DoubleSide, depthWrite: false })));
+      for (let i = 0; i < 24; i++) {
+        const step = (L.ring.outer - L.ring.inner) / 24, a = R * (L.ring.inner + step * i), b = a + R * step * 0.85;
+        ring.add(new THREE.Mesh(new THREE.RingGeometry(a, b, 192), new THREE.MeshBasicMaterial({ color: dead ? '#55555a' : L.ring.color, transparent: true, opacity: 0.12 + hash(i, 3, L.seed) * 0.55, side: THREE.DoubleSide, depthWrite: false })));
       }
       ring.rotation.set(-1.36, 0.12, 0);
       earth.add(ring);
       extras.push(ring);
     }
     for (const m of L.moons || []) {
-      const moon = new THREE.Mesh(new THREE.SphereGeometry(m.r, 32, 24), new THREE.MeshStandardMaterial({ color: dead ? '#55555a' : m.color, roughness: 1 }));
+      const moon = new THREE.Mesh(new THREE.SphereGeometry(m.r, 64, 48), rockify(new THREE.MeshStandardMaterial({ color: dead ? '#55555a' : m.color, roughness: 1 })));
       moon.position.set(m.x, m.y, -4);
       scene.add(moon);
       extras.push(moon);
     }
   }
 
+  // the graphics card may drop its textures (sleep, driver reset): paint them again
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    paintPlanet(EARTH_LOOK, home);
+    if (alien) paintPlanet(LOOKS[alien.index], alien);
+    paintSky();
+  });
+
   /* ---------- the end of a world ---------- */
   let debris = [], shipParts = null;
   function shatter() {
     earth.visible = false;
     extras.forEach(o => (o.visible = false));
-    const hot = new THREE.MeshStandardMaterial({ color: 0x8a5a44, emissive: 0xff5a10, emissiveIntensity: 0.55, flatShading: true });
+    const hot = rockify(new THREE.MeshStandardMaterial({ color: 0x8a5a44, emissive: 0xff5a10, emissiveIntensity: 0.55 }));
     const fling = (obj, speed, life) => {
       const dir = obj.position.clone().sub(EARTH).normalize();
       debris.push({ obj, life, v: dir.multiplyScalar(speed), spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6) });
@@ -359,23 +466,40 @@ const World = (() => {
   /* ---------- asteroids ---------- */
   const rockGeos = [];
   for (let v = 0; v < 7; v++) {
-    const geo = new THREE.IcosahedronGeometry(1, 4), p = geo.attributes.position, q = new THREE.Vector3();
-    const colors = [];
-    for (let i = 0; i < p.count; i++) {
-      q.fromBufferAttribute(p, i).normalize();
-      const a = fbm(q.x * 1.6 + v * 9, q.y * 1.6, q.z * 1.6, 3), b = fbm(q.x * 4.5 + v * 3, q.y * 4.5, q.z * 4.5, 2);
-      const r = 0.55 + a * 0.85 + (b - 0.4) * 0.3;
-      p.setXYZ(i, q.x * r, q.y * r * 0.85, q.z * r);
-      const s = 0.35 + b * 0.75;
-      colors.push(s, s * 0.95, s * 0.88);
+    // join the shared corners first, so the surface is shaded smoothly
+    const soup = new THREE.IcosahedronGeometry(1, 20).attributes.position, seen = new Map(), verts = [], index = [];
+    for (let i = 0; i < soup.count; i++) {
+      const q = new THREE.Vector3().fromBufferAttribute(soup, i).normalize();
+      const key = `${Math.round(q.x * 1e4)},${Math.round(q.y * 1e4)},${Math.round(q.z * 1e4)}`;
+      if (!seen.has(key)) { seen.set(key, verts.length); verts.push(q); }
+      index.push(seen.get(key));
     }
+    const craters = Array.from({ length: 16 }, (_, i) => ({
+      at: new THREE.Vector3(hash(v, i, 1) - 0.5, hash(v, i, 2) - 0.5, hash(v, i, 3) - 0.5).normalize(),
+      size: 0.13 + Math.pow(hash(v, i, 4), 3) * 0.5,
+    }));
+    const pos = [], colors = [];
+    for (const q of verts) {
+      const a = fbm(q.x * 1.6 + v * 9, q.y * 1.6, q.z * 1.6, 3), b = fbm(q.x * 4.5 + v * 3, q.y * 4.5, q.z * 4.5, 4);
+      let r = 0.55 + a * 0.85 + (b - 0.47) * 0.32, s = 0.3 + b * 0.8;
+      for (const c of craters) {
+        const k = q.distanceTo(c.at) / c.size;
+        if (k < 1) { r -= (1 - k * k) * c.size * 0.22; s *= 0.72 + k * 0.28; }
+        if (k > 0.75 && k < 1.3) { const rim = 1 - Math.abs(k - 1) / 0.3; if (rim > 0) { r += rim * c.size * 0.055; s *= 1 + rim * 0.22; } }
+      }
+      pos.push(q.x * r, q.y * r * 0.85, q.z * r);
+      colors.push(s * 0.72, s * 0.67, s * 0.61);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(index);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     rockGeos.push(geo);
   }
-  const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
-  const iceMat = new THREE.MeshStandardMaterial({ color: 0x99ccff, emissive: 0x224466, roughness: 0.4, flatShading: true });
-  const cometMat = new THREE.MeshStandardMaterial({ color: 0xffb070, emissive: 0x662200, roughness: 0.8, flatShading: true });
+  const rockMat = rockify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  const iceMat = rockify(new THREE.MeshStandardMaterial({ color: 0x99ccff, emissive: 0x224466, roughness: 0.4 }));
+  const cometMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffb070, emissive: 0x662200, roughness: 0.8 }));
   function rock(radius) {
     const m = new THREE.Mesh(rockGeos[(Math.random() * rockGeos.length) | 0], rockMat);
     m.scale.setScalar(radius);
@@ -588,6 +712,7 @@ const World = (() => {
     view.camY = -9 + view.h / 2;
     view.top = view.camY + view.h / 2;
     camera.updateProjectionMatrix();
+    paintSky();
     pMat.uniforms.scale.value = (h * renderer.getPixelRatio()) / (2 * Math.tan((camera.fov * Math.PI) / 360));
   }
   window.addEventListener('resize', resize);

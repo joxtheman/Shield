@@ -50,7 +50,7 @@ A planet is saved when it has its core crystal and its enemies are defeated. **M
 
 ## Test tools
 
-Press **T** (or use the pause menu) to speed up population growth (x2 to x10), jump to the next crystal, summon an enemy, make shields free, stop planets taking damage, or save the other six planets to try the ending. A run that uses them does not count towards the best score.
+Press **T** (or use the pause menu) to speed up population growth (x2 to x10), jump to the next crystal, summon an enemy, make shields free, switch the master shield off and on, stop planets taking damage, or save the other six planets to try the ending. A run that uses them does not count towards the best score.
 
 ## The Legend
 

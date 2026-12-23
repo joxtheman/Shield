@@ -25,7 +25,7 @@
   let G = null;             // current run
   let screen = 'title';     // title | page | playing | paused | cinema | end
   let asteroids = [], missiles = [], shields = [], pickups = [], boss = null, portal = null;
-  const test = { speed: 1, free: false, safe: false };   // test tools (press T)
+  const test = { speed: 1, free: false, safe: false, noMaster: false };   // test tools (press T)
   let trip = null;                          // travelling through a portal
 
   // everything that belongs to one planet; the rest of the run is shared
@@ -854,6 +854,14 @@
     saveRun();
     toast('The other six planets are saved and beaming', '#fff');
   });
+  $('t-master').addEventListener('change', e => {
+    test.noMaster = e.target.checked;
+    if (test.noMaster) {
+      G.tested = true;
+      shields = shields.filter(x => (x.def.kind !== 'master' ? true : (World.remove(x.mesh), false)));
+    }
+    e.target.blur();
+  });
   $('t-safe').addEventListener('change', e => { test.safe = e.target.checked; if (test.safe) G.tested = true; e.target.blur(); });
   $('t-hit').addEventListener('click', e => {
     e.target.blur();
@@ -906,7 +914,7 @@
         if (G.frags < 6 && G.pop >= CRYSTALS[G.frags].at) offerCrystal(false);
         else if (G.frags === 6 && !G.lumeo && G.pop >= CORE_AT) offerCrystal(true);
       }
-      if (G.lumeo && !shields.some(x => x.def.kind === 'master')) raiseMaster();
+      if (G.lumeo && !test.noMaster && !shields.some(x => x.def.kind === 'master')) raiseMaster();
     }
     World.setLife(Math.min(1, G.pop / 400e6 + (G.pop > 0 ? 0.15 : 0)));
 

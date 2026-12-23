@@ -42,10 +42,10 @@ const GUARDIANS = [
   { name: 'Maelon, the Forsaken Guardian', planet: 'Naboo', ship: 'Yird', galaxy: 'Andromeda Galaxy', enemy: 'Prarb', color: '#ffffff', x: 17, y: 17, fallen: true },
   { name: 'Dralix, the Red Guardian', planet: 'Tarantulon', ship: 'Varun', galaxy: 'Tadpole Galaxy', enemy: 'Murosam', color: '#ff3030', x: 52, y: 7 },
   { name: 'Procyon, the Blue Guardian', planet: 'Gallifrey', ship: 'Dal', galaxy: 'Triangulum Galaxy', enemy: 'Ozarox', color: '#2a7fff', x: 69, y: 27 },
-  { name: 'Arhanatos, the Green Guardian', planet: 'Endor', ship: 'Warinot', galaxy: 'Shield Cloud Galaxy', enemy: 'Gaembahl and Ronzun', color: '#4a7a3a', x: 34, y: 42 },
-  { name: 'Alaister, the Purple Guardian', planet: 'Wormulon', ship: 'Bain', galaxy: 'Sombrero Galaxy', enemy: 'Vokrar and Bulesor', color: '#b455ff', x: 62, y: 60 },
+  { name: 'Arhanatos, the Green Guardian', planet: 'Endor', ship: 'Warinot', galaxy: 'Shield Cloud Galaxy', enemy: 'Ronzun', color: '#4a7a3a', x: 34, y: 42 },
+  { name: 'Alaister, the Purple Guardian', planet: 'Wormulon', ship: 'Bain', galaxy: 'Sombrero Galaxy', enemy: 'Bulesor', color: '#b455ff', x: 62, y: 60 },
   { name: 'Jorf, the Yellow Guardian', planet: 'Earth', ship: 'Marsas', galaxy: 'Milky Way Galaxy', enemy: 'Malug', color: '#ffd21e', x: 12, y: 68 },
-  { name: 'Andmari, the Turquoise Guardian', planet: 'Zenla', ship: 'Adunon', galaxy: 'Sagitta Astraeus Galaxy', enemy: 'Goadal and Matfiezur', color: '#2a8a88', x: 42, y: 82 },
+  { name: 'Andmari, the Turquoise Guardian', planet: 'Zenla', ship: 'Adunon', galaxy: 'Sagitta Astraeus Galaxy', enemy: 'Matfiezur', color: '#2a8a88', x: 42, y: 82 },
 ];
 
 // The seven playable planets. 0 is Earth; 1-6 use LOOKS[index - 1].
@@ -53,7 +53,7 @@ const GUARDIANS = [
 const WORLDS = [
   { g: 5, core: { name: 'Lumeo', color: '#ffe14a' }, master: 'Scorem Perfecortus',
     shields: [sh('Depriate Annoesco', 'barrier', '#6fd64a'), sh('Severula Infectucio', 'teleport', '#ffc61e'), sh('Extingium Dragori', 'reflect', '#ff3b4a'), sh('Immunulsi Persoucio', 'zap', '#3b82ff'), sh('Ignitempra Consilicum', 'freeze', '#b455ff'), sh('Defenactus Agoeum', 'destroy', '#35d6d0')],
-    enemies: [{ name: 'Vokrar, soaker of life', color: '#ff2d55', style: 'vokrar', hp: 45, size: 1.1 }, { name: 'Bulesor, hurler of worlds', color: '#ff8a1e', style: 'bulesor', hp: 70, size: 1.35 }, { name: 'Malug', color: '#c02cff', style: 'malug', hp: 260, size: 1.8 }] },
+    enemies: [{ name: 'Malug', color: '#c02cff', style: 'malug', hp: 260, size: 1.8 }] },
   { g: 0, core: { name: 'Ertumal', color: '#ffffff' }, master: 'Aeternum Candidus',
     shields: [sh('Lacus Murum', 'barrier', '#9fe8ff'), sh('Aurora Fugare', 'push', '#d8f4a0'), sh('Tempus Lentum', 'slow', '#bcd0ff'), sh('Lancea Lucis', 'volley', '#ffe6f4'), sh('Porta Alba', 'teleport', '#e6e0ff'), sh('Oculus Caeli', 'vortex', '#a0ffd8')],
     enemies: [{ name: 'Prarb, keeper of the Black Crystal', color: '#8a2cff', style: 'malug', hp: 900, size: 1.9, final: true }] },
@@ -65,13 +65,13 @@ const WORLDS = [
     enemies: [{ name: 'Ozarox', color: '#2a7fff', style: 'vokrar', hp: 120, size: 1.4 }] },
   { g: 4, core: { name: 'Traior', color: '#d24cff' }, master: 'Regnum Venenum',
     shields: [sh('Lutum Tenax', 'slow', '#b8e05a'), sh('Acidum Halitus', 'burn', '#9cff3a'), sh('Membrana Viva', 'barrier', '#e070e0'), sh('Gurges Paludis', 'vortex', '#a05aff'), sh('Spina Volans', 'volley', '#ff70c8'), sh('Pestis Ultima', 'destroy', '#d8ff70')],
-    enemies: [{ name: 'Vokrar', color: '#ff2d8a', style: 'vokrar', hp: 70, size: 1.2 }, { name: 'Bulesor', color: '#ff8a1e', style: 'bulesor', hp: 110, size: 1.4 }] },
+    enemies: [{ name: 'Bulesor', color: '#ff8a1e', style: 'bulesor', hp: 110, size: 1.4 }] },
   { g: 3, core: { name: 'Lagerio', color: '#7dff4a' }, master: 'Silva Immortalis',
     shields: [sh('Radix Murus', 'barrier', '#8fcf5a'), sh('Folium Acutum', 'volley', '#c8f06a'), sh('Ventus Silvae', 'push', '#7affc0'), sh('Spiritus Reditus', 'reflect', '#4ad87a'), sh('Fulgur Viride', 'zap', '#a8ff3a'), sh('Somnus Nemoris', 'freeze', '#d8ffd0')],
-    enemies: [{ name: 'Gaembahl', color: '#7dff4a', style: 'bulesor', hp: 80, size: 1.4 }, { name: 'Ronzun', color: '#b6ff2a', style: 'vokrar', hp: 110, size: 1.3 }] },
+    enemies: [{ name: 'Ronzun', color: '#b6ff2a', style: 'vokrar', hp: 110, size: 1.3 }] },
   { g: 6, core: { name: 'Silecto', color: '#4fe0e0' }, master: 'Glacies Aeterna',
     shields: [sh('Pruina Lenta', 'slow', '#c8ffff'), sh('Crystallum Speculum', 'reflect', '#70f0e0'), sh('Nix Mordax', 'burn', '#9ad8ff'), sh('Fulmen Marinum', 'zap', '#2affd0'), sh('Unda Borealis', 'push', '#6ab8ff'), sh('Zero Absolutum', 'freeze', '#e8ffff')],
-    enemies: [{ name: 'Goadal', color: '#4fe0e0', style: 'bulesor', hp: 90, size: 1.5 }, { name: 'Matfiezur', color: '#2affc8', style: 'malug', hp: 140, size: 1.6 }] },
+    enemies: [{ name: 'Matfiezur', color: '#2affc8', style: 'malug', hp: 140, size: 1.6 }] },
 ];
 
 // How each rescue planet and its sky look (WORLDS 1-6)

@@ -45,7 +45,11 @@
   const beamsOn = () => WORLDS.filter((w, i) => { const p = planetRecord(i); return i !== HOME && p && p.saved && p.beamOn; }).length;
   const andromedaOpen = () => beamsOn() >= WORLDS.length - 1;
 
-  const loadSave = mode => store.get('save3.' + mode);
+  const loadSave = mode => {
+    const save = store.get('save3.' + mode);
+    Object.values(save?.planets || {}).forEach(p => { if (!p.saved) p.bossesDone = 0; });
+    return save;
+  };
 
   function newRun(mode, save) {
     clearWorld();
@@ -512,8 +516,6 @@
   }
 
   /* ---------- bosses ---------- */
-  // which fragment count calls each of a planet's enemies; 7 means after the core crystal
-  const BOSS_AT = { 1: [7], 2: [3, 7], 3: [3, 5, 7] };
   function summon(def) {
     const model = World.boss(def.color, def.size);
     model.group.position.set(0, World.view.top + 4, 0);
@@ -997,10 +999,9 @@
     // the main enemies of this planet
     const roster = planet().enemies;
     if (!boss && !G.forming && !G.pendingCrystal) {
-      const at = BOSS_AT[roster.length][G.bossesDone];
       if (G.world === HOME) { if (!G.saved && !G.bossesDone) summon(roster[0]); }
       else if (G.mode === 'endless') { if (G.time > G.bossAt) summon(roster[G.bossesDone % roster.length]); }
-      else if (at !== undefined && (at === 7 ? G.lumeo : G.frags >= at)) summon(roster[G.bossesDone]);
+      else if (!G.bossesDone && G.lumeo) summon(roster[0]);   // the planet's boss comes last
     }
     if (!G.saved && G.lumeo && ((G.mode === 'endless' && G.world !== HOME) || G.bossesDone >= roster.length)) {
       G.saved = true;

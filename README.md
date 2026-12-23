@@ -42,7 +42,7 @@ Save a planet, light its beam (F), open the portal (8), press **E** and choose w
 | Endor | Arhanatos, green | Warinot | Lagerio |
 | Zenla | Andmari, turquoise | Adunon | Silecto |
 
-A planet is saved when it has its core crystal and its enemies are defeated. **Main enemies** can only be destroyed by your ship's missiles.
+A planet is saved when it has its core crystal and its boss is defeated. Each planet has one boss, which arrives after the core crystal. **Main enemies** can only be destroyed by your ship's missiles.
 
 **The ending:** Andromeda stays sealed until six beams are lit. Their meeting creates the deceiving Black Crystal, and Prarb awakens with it, keeping Maelon in prison. Jorf leads all the guardians into battle. Nothing harms Prarb until you collect Naboo's six fragments and raise Ertumal, creating the mighty White Crystal. Then defeat Prarb, free Maelon and keep exploring.
 

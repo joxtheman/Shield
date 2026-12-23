@@ -6,10 +6,10 @@ const SHIELDS = [
   { key: 1, id: 'green', color: '#6fd64a', name: 'Depriate Annoesco', effect: 'Creates a magical barrier that stops everything from passing in', look: 'An interwoven, green line of particles', range: 4, cost: 100, duration: 10, cooldown: 30 },
   { key: 2, id: 'yellow', color: '#ffd21e', name: 'Severula Infectucio', effect: 'Teleports affected objects to a different dimension', look: 'A pure, golden stream of fragments', range: 5, cost: 200, duration: 15, cooldown: 60 },
   { key: 3, id: 'red', color: '#ff2b2b', name: 'Extingium Dragori', effect: 'Reverses the direction of affected objects', look: 'A violent, red stream of magical mist', range: 6, cost: 400, duration: 20, cooldown: 90 },
-  { key: 4, id: 'blue', color: '#2277ff', name: 'Immunulsi Persoucio', effect: 'A shield of frosty energy that destroys everything within', look: 'Hidden jagged electrical spikes', range: 8, cost: 600, duration: 30, cooldown: 120 },
-  { key: 5, id: 'purple', color: '#c04cff', name: 'Ignitempra Consilicum', effect: 'Freeze blast', look: 'Invisible', range: 10, cost: 1000, duration: 0, cooldown: 150 },
-  { key: 6, id: 'turquoise', color: '#35d6d0', name: 'Defenactus Agoeum', effect: 'Devastating destruction', look: 'Invisible', range: 20, cost: 2000, duration: 0, cooldown: 180 },
-  { key: 7, id: 'lumeo', color: '#fff2a8', name: 'Scorem Perfecortus', effect: 'The timeless master shield', look: 'Living golden light', range: 7, cost: 1500, duration: 30, cooldown: 90 },
+  { key: 4, id: 'blue', color: '#2277ff', name: 'Immunulsi Persoucio', effect: 'A shield of frosty energy that electrocutes and destroys nearby asteroids in an instant', look: 'Hidden jagged electrical spikes', range: 8, cost: 600, duration: 30, cooldown: 120 },
+  { key: 5, id: 'purple', color: '#c04cff', name: 'Ignitempra Consilicum', effect: 'Instant freeze blast on every asteroid on screen (not on the main enemies)', look: 'Invisible', range: 0, cost: 1000, duration: 0, cooldown: 150 },
+  { key: 6, id: 'turquoise', color: '#35d6d0', name: 'Defenactus Agoeum', effect: 'Instantly destroys every asteroid on screen (not the main enemies)', look: 'Invisible', range: 0, cost: 2000, duration: 0, cooldown: 180 },
+  { key: 7, id: 'lumeo', color: '#fff2a8', name: 'Scorem Perfecortus', effect: 'The timeless master shield: destroys everything on screen when raised, then everything that touches it. Stays until you lower it', look: 'Living golden light', range: 7, cost: 0, duration: 0, cooldown: 0 },
 ];
 
 const CRYSTALS = [
@@ -36,6 +36,45 @@ const GUARDIANS = [
   { name: 'Alaister, the Purple Guardian', planet: 'Wormulon', ship: 'Bain', galaxy: 'Sombrero Galaxy', enemy: 'Vokrar and Bulesor', color: '#b455ff', x: 62, y: 60 },
   { name: 'Jorf, the Yellow Guardian', planet: 'Earth', ship: 'Marsas', galaxy: 'Milky Way Galaxy', enemy: 'Malug', color: '#ffd21e', x: 12, y: 68 },
   { name: 'Andmari, the Turquoise Guardian', planet: 'Zenla', ship: 'Adunon', galaxy: 'Sagitta Astraeus Galaxy', enemy: 'Goadal and Matfiezur', color: '#2a8a88', x: 42, y: 82, fallen: true },
+];
+
+// Rescue missions through the portal: the guardian (index in GUARDIANS) and the enemies to defeat.
+// style: how an enemy fights - vokrar (soaks life), bulesor (hurls rocks), malug (both)
+const MISSIONS = [
+  { g: 0, enemies: [{ name: 'Prarb', color: '#d8e6ff', style: 'malug', hp: 110, size: 1.5 }] },
+  { g: 1, enemies: [{ name: 'Murosam', color: '#ff3030', style: 'bulesor', hp: 100, size: 1.45 }] },
+  { g: 2, enemies: [{ name: 'Ozarox', color: '#2a7fff', style: 'vokrar', hp: 100, size: 1.4 }] },
+  { g: 4, enemies: [{ name: 'Vokrar', color: '#ff2d8a', style: 'vokrar', hp: 70, size: 1.2 }, { name: 'Bulesor', color: '#ff8a1e', style: 'bulesor', hp: 90, size: 1.4 }] },
+  { g: 3, enemies: [{ name: 'Gaembahl', color: '#7dff4a', style: 'bulesor', hp: 90, size: 1.4 }, { name: 'Ronzun', color: '#b6ff2a', style: 'vokrar', hp: 90, size: 1.3 }] },
+  { g: 6, enemies: [{ name: 'Goadal', color: '#4fe0e0', style: 'bulesor', hp: 100, size: 1.5 }, { name: 'Matfiezur', color: '#2affc8', style: 'malug', hp: 120, size: 1.6 }] },
+];
+
+// How each rescue planet and its sky look (same order as MISSIONS)
+const LOOKS = [
+  { // Naboo: emerald plains full of lakes, under a blue spiral
+    seed: 11, scale: 2.6, sea: 0.5, seaColor: [12, 110, 150], land: [[70, 150, 80], [130, 190, 90], [200, 205, 160]], cap: 0, city: [180, 255, 230],
+    clouds: { color: '#ffffff', amount: 0.9, stretch: 2 }, atmo: '#4fe8ff', moons: [{ x: -10, y: -1, r: 0.7, color: '#c8d4e8' }],
+    sky: { shape: 'spiral', base: '#020615', a: [90, 130, 255], b: [230, 130, 220], star: [200, 220, 255] }, light: '#eaf4ff', ambient: '#2c4a80' },
+  { // Tarantulon: black crust split by a web of lava
+    seed: 23, scale: 2.2, sea: 0.43, seaColor: [150, 34, 6], land: [[34, 16, 16], [70, 24, 20], [105, 48, 38]], cap: 0, cracks: { color: [255, 110, 20], width: 0.05 },
+    clouds: { color: '#3a2020', amount: 0.8, stretch: 3 }, atmo: '#ff3a22', moons: [{ x: 11, y: -3, r: 0.5, color: '#7a3428' }],
+    sky: { shape: 'tail', base: '#0c0203', a: [255, 90, 50], b: [255, 180, 90], star: [255, 210, 190] }, light: '#ffc4a8', ambient: '#5a2020' },
+  { // Gallifrey: burnt orange land and silver mountains inside a golden ring
+    seed: 37, scale: 2.0, sea: 0.4, seaColor: [110, 70, 40], land: [[190, 90, 34], [230, 150, 60], [225, 225, 232]], cap: 0.86, capColor: [236, 232, 225], city: [255, 225, 150],
+    clouds: { color: '#ffe0b0', amount: 0.55, stretch: 4 }, atmo: '#ffa53a', ring: { color: '#ffcf80', inner: 1.28, outer: 1.62 },
+    sky: { shape: 'loose', base: '#030716', a: [50, 110, 230], b: [255, 160, 90], star: [255, 236, 200] }, light: '#fff0c8', ambient: '#4a3a50' },
+  { // Wormulon: banded purple swamp with glowing slime
+    seed: 41, scale: 3.0, sea: 0.47, seaColor: [110, 190, 40], land: [[90, 30, 130], [160, 60, 170], [230, 130, 200]], cap: 0, bands: 0.16, city: [200, 255, 90],
+    clouds: { color: '#e4a8ff', amount: 0.7, stretch: 7 }, atmo: '#c04cff', moons: [{ x: -11, y: -4, r: 0.9, color: '#8a5ab0' }, { x: 9.5, y: 0, r: 0.4, color: '#b8d070' }],
+    sky: { shape: 'sombrero', base: '#090312', a: [190, 110, 255], b: [255, 225, 190], star: [230, 205, 255] }, light: '#f0d8ff', ambient: '#48286a' },
+  { // Endor: deep forests and winding rivers
+    seed: 53, scale: 2.4, sea: 0.45, seaColor: [20, 66, 74], land: [[14, 62, 26], [34, 100, 40], [120, 126, 80]], cap: 0.92, capColor: [200, 220, 210], city: [255, 190, 90], rivers: [46, 120, 130],
+    clouds: { color: '#d8f0d8', amount: 0.65, stretch: 2.5 }, atmo: '#6aff8a', moons: [{ x: 12, y: 4, r: 2.2, color: '#5a7a5a' }],
+    sky: { shape: 'clouds', base: '#010a06', a: [50, 190, 110], b: [170, 220, 80], star: [215, 255, 220] }, light: '#e8ffe0', ambient: '#1e5036' },
+  { // Zenla: cracked turquoise ice with a ring of frost
+    seed: 67, scale: 1.8, sea: 0.46, seaColor: [20, 130, 140], land: [[110, 205, 205], [180, 236, 236], [245, 255, 255]], cap: 0.7, capColor: [240, 255, 255], cracks: { color: [30, 110, 130], width: 0.03, cold: true }, city: [120, 255, 240],
+    clouds: { color: '#e0ffff', amount: 0.5, stretch: 3 }, atmo: '#35f0e0', ring: { color: '#bff8ff', inner: 1.34, outer: 1.5 },
+    sky: { shape: 'aurora', base: '#01080c', a: [40, 220, 200], b: [90, 130, 255], star: [200, 255, 250] }, light: '#e0fcff', ambient: '#1a4c5a' },
 ];
 
 const LEGEND = [

@@ -15,7 +15,8 @@ const World = (() => {
   const sun = new THREE.Vector3(0.75, 0.35, 0.55).normalize();
   const light = new THREE.DirectionalLight(0xfff2e0, 1.5);
   light.position.copy(sun);
-  scene.add(light, new THREE.AmbientLight(0x334466, 0.55));
+  const ambient = new THREE.AmbientLight(0x334466, 0.55);
+  scene.add(light, ambient);
 
   /* ---------- noise ---------- */
   function hash(x, y, z) {
@@ -63,6 +64,7 @@ const World = (() => {
     }
     scene.background = texture(c);
   })();
+  const homeSky = scene.background;
 
   /* ---------- Earth ---------- */
   const earth = new THREE.Group();
@@ -101,13 +103,15 @@ const World = (() => {
   })();
 
   const earthMat = new THREE.ShaderMaterial({
-    uniforms: { day: { value: texture(day) }, night: { value: texture(night) }, sun: { value: sun }, life: { value: 0 }, flash: { value: 0 } },
+    uniforms: { glowAll: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) }, alien: { value: 0 }, day: { value: texture(day) }, night: { value: texture(night) }, sun: { value: sun }, life: { value: 0 }, flash: { value: 0 } },
     vertexShader: `varying vec2 vUv; varying vec3 vN; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal);
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-    fragmentShader: `uniform sampler2D day, night; uniform vec3 sun; uniform float life, flash; varying vec2 vUv; varying vec3 vN;
+    fragmentShader: `uniform sampler2D day, night; uniform vec3 sun; uniform float life, flash, alien, glowAll; uniform vec3 tint; varying vec2 vUv; varying vec3 vN;
       void main(){ float l=dot(normalize(vN),sun); float d=smoothstep(-0.15,0.35,l);
-        vec3 c=texture2D(day,vUv).rgb*(0.07+1.15*max(l,0.0));
-        c+=texture2D(night,vUv).rgb*(1.0-d)*life*1.4;
+        vec3 base=texture2D(day,vUv).rgb;
+        base=mix(base, vec3(dot(base,vec3(0.3,0.55,0.15))*1.5)*tint, alien);
+        vec3 c=base*(0.07+1.15*max(l,0.0));
+        c+=texture2D(night,vUv).rgb*((1.0-d)*life*1.4*(1.0-glowAll)+glowAll*1.1);
         c+=vec3(1.0,0.25,0.05)*flash*0.6;
         gl_FragColor=vec4(c,1.0); }`,
   });
@@ -129,7 +133,215 @@ const World = (() => {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side,
     }));
   }
-  earth.add(fresnel(0x3a7bff, R * 1.035, 2.6, 0.9, THREE.FrontSide));
+  const atmosphere = fresnel(0x3a7bff, R * 1.035, 2.6, 0.9, THREE.FrontSide);
+  earth.add(atmosphere);
+
+  /* ---------- the other guardians' planets and skies ---------- */
+  const earthLook = { day: earthMat.uniforms.day.value, night: earthMat.uniforms.night.value, clouds: cloudMesh.material.map };
+  const cache = [];
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+  function paintPlanet(L) {
+    const w = 768, h = 384, dayC = canvas(w, h), nightC = canvas(w, h), cloudC = canvas(w, h);
+    const d = dayC.getContext('2d').createImageData(w, h), n = nightC.getContext('2d').createImageData(w, h), cl = cloudC.getContext('2d').createImageData(w, h);
+    for (let j = 0; j < h; j++) {
+      const lat = (j / h - 0.5) * Math.PI, cy = Math.sin(lat), cr = Math.cos(lat);
+      for (let i = 0; i < w; i++) {
+        const lon = (i / w) * Math.PI * 2, x = Math.cos(lon) * cr, z = Math.sin(lon) * cr, k = (j * w + i) * 4, s = L.seed;
+        let e = fbm(x * L.scale + s, cy * L.scale + s, z * L.scale + s, 6);
+        const dry = fbm(x * 4 + s * 2, cy * 4, z * 4, 3);
+        if (L.bands) e += Math.sin(cy * 22 + dry * 9) * L.bands * 0.3;
+        const land = e > L.sea;
+        let col, glowing = [0, 0, 0];
+        if (land) {
+          const hi = Math.min(1, (e - L.sea) * 5.5);
+          col = hi < 0.5 ? mix(L.land[0], L.land[1], hi * 2) : mix(L.land[1], L.land[2], hi * 2 - 1);
+          col = col.map(v => v * (0.8 + dry * 0.45));
+        } else col = L.seaColor.map(v => v * (0.55 + Math.max(0, 1 - (L.sea - e) * 8) * 0.6));
+        const vein = 1 - Math.abs(noise(x * 7 + s, cy * 7, z * 7) + noise(x * 15, cy * 15 + s, z * 15) * 0.4 - 0.7) * 2;
+        if (L.cracks && land && vein > 1 - L.cracks.width * 2) { col = L.cracks.color; if (!L.cracks.cold) glowing = L.cracks.color; }
+        if (L.rivers && land && vein > 0.95) col = L.rivers;
+        if (L.cap && Math.abs(cy) + (dry - 0.5) * 0.25 > L.cap) col = L.capColor;
+        if (L.city && land && fbm(x * 9 + s, cy * 9, z * 9, 3) > 0.54 && hash(i, j, s) > 0.6) glowing = L.city.map(v => v * 0.8);
+        if (L.cracks && !L.cracks.cold && !land) glowing = col;
+        d.data.set([col[0], col[1], col[2], 255], k);
+        n.data.set([glowing[0], glowing[1], glowing[2], 255], k);
+        const cv = fbm(x * 3 + s, cy * 3 * L.clouds.stretch, z * 3 + s, 5);
+        cl.data.set([255, 255, 255, Math.max(0, Math.min(1, (cv - 0.52) * 4.5)) * 230 * L.clouds.amount], k);
+      }
+    }
+    dayC.getContext('2d').putImageData(d, 0, 0); nightC.getContext('2d').putImageData(n, 0, 0); cloudC.getContext('2d').putImageData(cl, 0, 0);
+    return { day: texture(dayC), night: texture(nightC), clouds: texture(cloudC) };
+  }
+
+  function paintSky(S) {
+    const c = canvas(2048, 1152), g = c.getContext('2d');
+    g.fillStyle = S.base; g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'lighter';
+    const blob = (x, y, r, col, a) => {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    const scatter = v => (Math.random() - 0.5) * v;
+    // a point on a tilted spiral disc
+    const disc = (cx, cy, ang, rad, flat, tilt) => {
+      const x = Math.cos(ang) * rad, y = Math.sin(ang) * rad * flat;
+      return [cx + x * Math.cos(tilt) - y * Math.sin(tilt), cy + x * Math.sin(tilt) + y * Math.cos(tilt)];
+    };
+    const spiral = (cx, cy, size, flat, tilt, arms, loose) => {
+      blob(cx, cy, size * 0.45, [255, 240, 220], 0.28);
+      for (let i = 0; i < 700; i++) {
+        const t = Math.random(), ang = (i % arms) * (Math.PI * 2 / arms) + t * 4.5 + scatter(loose);
+        const [x, y] = disc(cx, cy, ang, t * size + scatter(size * 0.12), flat, tilt);
+        blob(x, y, 12 + Math.random() * 40, t < 0.4 ? S.b : S.a, 0.07);
+        g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(x + scatter(30), y + scatter(20), 1.5, 1.5);
+      }
+    };
+    if (S.shape === 'spiral') spiral(1320, 330, 520, 0.42, -0.4, 2, 0.5);
+    if (S.shape === 'loose') spiral(700, 340, 430, 0.75, 0.3, 3, 1.4);
+    if (S.shape === 'tail') {
+      spiral(620, 330, 250, 0.6, 0.5, 2, 0.6);
+      for (let i = 0; i < 500; i++) {
+        const t = Math.random();
+        blob(760 + t * 1150 + scatter(40), 380 + Math.sin(t * 2.4) * 220 + scatter(70 * (1 - t)), 10 + (1 - t) * 40, t < 0.5 ? S.a : S.b, 0.07 * (1 - t * 0.6));
+      }
+    }
+    if (S.shape === 'sombrero') {
+      for (let i = 0; i < 800; i++) { const t = scatter(2); blob(1024 + t * 850, 360 + scatter(120 * (1 - Math.abs(t))) , 20 + Math.random() * 60, S.a, 0.05); }
+      for (let i = 0; i < 90; i++) blob(1024 + scatter(300), 340 + scatter(150), 70 + Math.random() * 120, S.b, 0.035);
+      g.globalCompositeOperation = 'source-over';
+      for (let i = 0; i < 700; i++) { const t = scatter(2); blob(1024 + t * 800, 385 + scatter(16) + t * t * -30, 10 + Math.random() * 20, [5, 2, 10], 0.45); }
+      g.globalCompositeOperation = 'lighter';
+    }
+    if (S.shape === 'clouds') {
+      for (let n = 0; n < 9; n++) {
+        const cx = Math.random() * 2048, cy = Math.random() * 800, col = n % 2 ? S.a : S.b;
+        for (let i = 0; i < 90; i++) blob(cx + scatter(380), cy + scatter(260), 30 + Math.random() * 110, col, 0.033);
+      }
+    }
+    if (S.shape === 'aurora') {
+      for (let n = 0; n < 5; n++) {
+        const y0 = 130 + n * 120, col = n % 2 ? S.a : S.b;
+        for (let x = 0; x < 2048; x += 14) {
+          const y = y0 + Math.sin(x / 210 + n * 2) * 90 + Math.sin(x / 67 + n) * 25;
+          const gr = g.createLinearGradient(0, y - 150, 0, y + 20);
+          gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.85, `rgba(${col[0]},${col[1]},${col[2]},${0.07 + Math.random() * 0.07})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = gr; g.fillRect(x, y - 150, 15, 170);
+        }
+      }
+    }
+    for (let i = 0; i < 2600; i++) {
+      const s = Math.random() < 0.98 ? Math.random() * 1.4 + 0.3 : 3;
+      g.fillStyle = `rgba(${S.star[0]},${S.star[1]},${S.star[2]},${0.25 + Math.random() * 0.7})`;
+      g.fillRect(Math.random() * 2048, Math.random() * 1152, s, s);
+    }
+    return texture(c);
+  }
+
+  let extras = [];   // rings and moons of the current planet
+  function prepare(index) {
+    if (!cache[index]) cache[index] = { ...paintPlanet(LOOKS[index]), sky: paintSky(LOOKS[index].sky) };
+    return cache[index];
+  }
+
+  // index = which rescue planet (null for Earth); dead = a planet without life
+  function setPlanet(index, dead) {
+    extras.forEach(o => o.parent.remove(o));
+    extras = [];
+    const L = index === null ? null : LOOKS[index], p = L ? prepare(index) : earthLook, u = earthMat.uniforms;
+    u.day.value = p.day; u.night.value = p.night;
+    u.alien.value = dead ? 0.95 : 0;
+    u.tint.value.set(dead ? '#6a6a70' : '#ffffff');
+    u.glowAll.value = L && L.cracks && !L.cracks.cold && !dead ? 1 : 0;
+    cloudMesh.material.map = p.clouds;
+    cloudMesh.material.color.set(L ? L.clouds.color : '#ffffff');
+    cloudMesh.visible = !dead;
+    atmosphere.material.uniforms.color.value.set(dead ? '#55555f' : L ? L.atmo : '#3a7bff');
+    scene.background = L ? p.sky : homeSky;
+    light.color.set(L ? L.light : '#fff2e0');
+    ambient.color.set(L ? L.ambient : '#334466');
+    globe.rotation.y = L ? index * 1.7 : 0;
+    if (!L) return;
+    if (L.ring) {
+      const ring = new THREE.Group();
+      for (let i = 0; i < 7; i++) {
+        const a = R * (L.ring.inner + (L.ring.outer - L.ring.inner) * i / 7), b = a + R * (L.ring.outer - L.ring.inner) / 9;
+        ring.add(new THREE.Mesh(new THREE.RingGeometry(a, b, 128), new THREE.MeshBasicMaterial({ color: dead ? '#55555a' : L.ring.color, transparent: true, opacity: 0.22 + (i % 3) * 0.17, side: THREE.DoubleSide, depthWrite: false })));
+      }
+      ring.rotation.set(-1.36, 0.12, 0);
+      earth.add(ring);
+      extras.push(ring);
+    }
+    for (const m of L.moons || []) {
+      const moon = new THREE.Mesh(new THREE.SphereGeometry(m.r, 32, 24), new THREE.MeshStandardMaterial({ color: dead ? '#55555a' : m.color, roughness: 1 }));
+      moon.position.set(m.x, m.y, -4);
+      scene.add(moon);
+      extras.push(moon);
+    }
+  }
+
+  /* ---------- the end of a world ---------- */
+  let debris = [], shipParts = null;
+  function shatter() {
+    earth.visible = false;
+    extras.forEach(o => (o.visible = false));
+    const hot = new THREE.MeshStandardMaterial({ color: 0x8a5a44, emissive: 0xff5a10, emissiveIntensity: 0.55, flatShading: true });
+    const fling = (obj, speed, life) => {
+      const dir = obj.position.clone().sub(EARTH).normalize();
+      debris.push({ obj, life, v: dir.multiplyScalar(speed), spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6) });
+      scene.add(obj);
+    };
+    for (let i = 0; i < 150; i++) {
+      const m = new THREE.Mesh(rockGeos[i % rockGeos.length], hot);
+      const a = Math.random() * Math.PI * 2, b = Math.acos(Math.random() * 2 - 1), r = R * (0.2 + Math.random() * 0.8);
+      m.position.set(EARTH.x + Math.sin(b) * Math.cos(a) * r, EARTH.y + Math.sin(b) * Math.sin(a) * r, Math.cos(b) * r);
+      m.scale.setScalar(i < 14 ? 0.8 + Math.random() : 0.12 + Math.random() * 0.4);
+      fling(m, 2 + Math.random() * 7, 20);
+    }
+    // Marsas breaks apart
+    if (shipParts) {
+      shipParts.group.updateMatrixWorld(true);
+      shipParts.body.children.forEach(part => {
+        if (!part.isMesh) return;
+        const piece = part.clone();
+        part.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
+        fling(piece, 2 + Math.random() * 5, 20);
+      });
+      shipParts.group.visible = false;
+    }
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 96), new THREE.MeshBasicMaterial({ color: ['#ffffff', '#ffb040', '#ff3a20'][i], transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      ring.position.copy(EARTH);
+      ring.scale.setScalar(R);
+      scene.add(ring);
+      debris.push({ obj: ring, ring: 14 - i * 3.5, life: 4 });
+    }
+    const core = glow(0xffd090, 12, 1);
+    core.position.copy(EARTH);
+    scene.add(core);
+    debris.push({ obj: core, core: true, life: 4.5 });
+  }
+  function updateDebris(dt) {
+    for (const d of debris) {
+      d.life -= dt;
+      const o = d.obj;
+      if (d.ring) { o.scale.addScalar(d.ring * dt); o.material.opacity = Math.max(0, d.life / 4); }
+      else if (d.core) { o.scale.setScalar(12 + (4.5 - d.life) * 9); o.material.opacity = Math.max(0, d.life / 4.5); }
+      else {
+        o.position.addScaledVector(d.v, dt);
+        o.rotation.x += d.spin.x * dt; o.rotation.y += d.spin.y * dt; o.rotation.z += d.spin.z * dt;
+      }
+      if (d.life <= 0) scene.remove(o);
+    }
+    debris = debris.filter(d => d.life > 0);
+  }
+  function restore() {
+    debris.forEach(d => scene.remove(d.obj));
+    debris = [];
+    earth.visible = true;
+    extras.forEach(o => (o.visible = true));
+  }
 
   /* ---------- glow sprites ---------- */
   const glowTex = (() => {
@@ -185,14 +397,20 @@ const World = (() => {
       s.rotation.z = a - Math.PI / 2;
       g.add(s);
     }
+    // everything sits in one body so the ship can leave its orbit (portal travel)
+    const body = new THREE.Group();
     const pod = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.6, 8), gold);
     pod.position.set(0, ORBIT + 0.22, 0);
     const core = glow(0xffe9a0, 1.3, 0.8);
     core.position.set(0, ORBIT + 0.1, 0.1);
     g.add(pod, core);
+    g.children.slice().forEach(o => { o.position.y -= ORBIT; body.add(o); });
+    body.position.y = ORBIT;
+    g.add(body);
     g.position.copy(EARTH);
     scene.add(g);
-    return { group: g, core, mat: gold };
+    shipParts = { group: g, body };
+    return { group: g, body, core, mat: gold };
   }
 
   /* ---------- crystals ---------- */
@@ -225,12 +443,16 @@ const World = (() => {
     const geo = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true);
     geo.translate(0, 0.5, 0);
     const mk = (r, color, op) => {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
+      // no depth test, so the beam is seen rising out of the planet's core
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
       m.scale.set(r, 40, r);
       g.add(m);
       return m;
     };
     const outer = mk(0.34, 0xffcc22, 0.4), inner = mk(0.11, 0xffffff, 0.9);
+    const core = glow(0xffdd55, 3, 0.9);
+    core.material.depthTest = false;
+    g.add(core);
     g.visible = false;
     scene.add(g);
     return { group: g, outer, inner };
@@ -246,6 +468,32 @@ const World = (() => {
     m.position.copy(EARTH);
     scene.add(m);
     return m;
+  }
+
+  /* ---------- lightning ---------- */
+  const bolts = [];
+  function bolt(from, to, color) {
+    const pts = [], len = from.distanceTo(to), n = Math.max(4, Math.round(len * 3));
+    for (let i = 0; i <= n; i++) {
+      const p = from.clone().lerp(to, i / n), jag = i && i < n ? 0.45 : 0;
+      p.x += (Math.random() - 0.5) * jag; p.y += (Math.random() - 0.5) * jag; p.z = 0.6;
+      pts.push(p);
+      spark(p, color, 0, 0, 0, 0.2, 0.3);
+    }
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    scene.add(line);
+    bolts.push({ line, life: 0.18 });
+  }
+  function updateBolts(dt) {
+    for (let i = bolts.length - 1; i >= 0; i--) {
+      const b = bolts[i];
+      b.life -= dt;
+      b.line.material.opacity = Math.max(0, b.life / 0.18);
+      if (b.life > 0) continue;
+      scene.remove(b.line); b.line.geometry.dispose(); b.line.material.dispose();
+      bolts.splice(i, 1);
+    }
   }
 
   /* ---------- bosses ---------- */
@@ -354,15 +602,18 @@ const World = (() => {
     camera.position.set((Math.random() - 0.5) * s, view.camY + (Math.random() - 0.5) * s, view.dist);
     camera.lookAt(camera.position.x, camera.position.y, 0);
     updateParticles(dt);
+    updateBolts(dt);
+    updateDebris(dt);
     renderer.render(scene, camera);
   }
 
   return {
     EARTH, R, ORBIT, view, scene, camera, renderer, laser,
-    rock, rockMat, iceMat, cometMat, marsas, crystal, missile, beam, shield, boss, tether, glow, spark, burst, render,
+    rock, rockMat, iceMat, cometMat, bolt, marsas, crystal, missile, beam, shield, boss, tether, glow, spark, burst, render,
     remove(o) { scene.remove(o); },
     quake(v) { shake = Math.min(1.4, shake + v); },
     flash() { earthMat.uniforms.flash.value = 1; },
+    prepare, setPlanet, shatter, restore,
     setLife(v) { earthMat.uniforms.life.value = v; },
   };
 })();

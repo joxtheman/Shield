@@ -25,16 +25,18 @@
   let G = null;             // current run
   let screen = 'title';     // title | page | playing | paused | cinema | end
   let asteroids = [], missiles = [], shields = [], pickups = [], boss = null, portal = null;
+  const test = { speed: 1, free: false, safe: false };   // test tools (press T)
+  let trip = null;                          // Marsas travelling through a portal
 
   function newRun(mode, save) {
     clearWorld();
     G = Object.assign({
       mode, frags: 0, lumeo: false, black: false, pop: 0, best: 0, lost: 0, hits: 0, streak: 0, clean: 0,
-      destroyed: 0, score: 0, energy: 0, extinctions: 0, time: 0, bossesDone: 0,
+      destroyed: 0, score: 0, energy: 0, extinctions: 0, time: 0, bossesDone: 0, won: false, tested: false, helped: [], planets: {},
     }, save || {});
     Object.assign(G, {
-      forming: save ? 0 : 3, angle: 0, cool: 0, shots: 0, stun: 0, spawnT: 1.5, tributeT: 10, portalCool: 0,
-      cooldowns: {}, lastTick: 4, pendingCrystal: false,
+      forming: save ? 0 : 3, angle: 0, cool: 0, shots: 0, stun: 0, spawnT: 1.5, tributeT: 10,
+      cooldowns: {}, lastTick: 4, pendingCrystal: false, beamOn: false, away: null,
     });
     if (save) G.pop = Math.max(G.pop, 1e6);
     screen = 'playing';
@@ -50,12 +52,20 @@
     if (boss) removeBoss();
     if (portal) World.remove(portal.mesh);
     asteroids = []; missiles = []; shields = []; pickups = []; portal = null;
+    trip = null; cine.hidden = true;
+    World.restore(); ship.group.visible = true;
+    resetShip(); showPlanet(null);
     beam.group.visible = false; World.laser.visible = false;
   }
 
   const saveRun = () => {
-    const k = ['mode', 'frags', 'lumeo', 'black', 'pop', 'best', 'lost', 'hits', 'destroyed', 'score', 'energy', 'extinctions', 'time', 'bossesDone'];
-    store.set('save.' + G.mode, Object.fromEntries(k.map(x => [x, G[x]])));
+    const k = ['mode', 'frags', 'lumeo', 'black', 'pop', 'best', 'lost', 'hits', 'destroyed', 'score', 'energy', 'extinctions', 'time', 'bossesDone', 'won', 'tested', 'helped', 'streak', 'planets'];
+    const data = Object.fromEntries(k.map(x => [x, G[x]]));
+    if (G.away) {   // never save another planet's numbers as Earth's
+      data.planets = { ...G.planets, [G.away.index]: planetState() };
+      Object.assign(data, G.away.home);
+    }
+    store.set('save.' + G.mode, data);
   };
 
   const fireInterval = () => 0.5 - CRYSTALS.slice(0, G.frags).reduce((s, c) => s + (c.fire || 0), 0);
@@ -105,7 +115,6 @@
     G.destroyed++;
     G.score += k.score;
     gainEnergy(k.energy);
-    if (++G.clean >= 5 && G.streak) { G.streak = 0; G.clean = 0; }
   }
 
   function damage(a, n) {
@@ -118,6 +127,75 @@
   const gainEnergy = n => { if (unlocked().length && !G.forming) G.energy = Math.min(9999, G.energy + n); };
 
   /* ---------- the planet ---------- */
+  const planetName = () => (G.away ? G.away.who.planet : 'Earth');
+
+  // five hits, ever, and the planet is gone. Returns true if this was the fifth.
+  function countHit() {
+    G.hits++;
+    G.streak++;
+    if (G.streak >= 5) { doom(); return true; }
+    if (G.streak === 4) toast(`One more hit and ${planetName()} will be destroyed!`, '#ff4040', 4);
+    return false;
+  }
+
+  let end = null;
+  function doom() {
+    screen = 'doom';
+    end = { t: 0, blown: false, name: planetName(), pulse: 0 };
+    input.fire = false;
+    G.beamOn = false;
+    beam.group.visible = false;
+    World.laser.visible = false;
+    closePortal();
+    shields.forEach(s => World.remove(s.mesh));
+    shields = [];
+    ship.group.visible = true;
+    // the run is over for good
+    store.set('save.' + G.mode, null);
+    store.set('top', Math.max(store.get('top') || 0, G.tested ? 0 : G.score));
+    $('hud').hidden = true;
+    toast(`${end.name} is breaking apart!`, '#ff4040', 2.4);
+  }
+
+  function updateDoom(dt) {
+    end.t += dt;
+    const t = end.t;
+    if (!end.blown) {          // the core tears the surface open
+      World.quake(dt * 3);
+      if ((end.pulse -= dt) <= 0) {
+        end.pulse = Math.max(0.1, 0.55 - t * 0.2);
+        const a = rand(0.2, Math.PI - 0.2), r = R * rand(0.4, 1);
+        const p = V(EARTH.x + Math.cos(a) * r, EARTH.y + Math.sin(a) * r, 4);
+        World.burst(p, '#ff7a20', 50, 4, 0.9, 0.6);
+        World.flash();
+        Sound.boom(1.2);
+      }
+      if (t >= 2.4) {
+        end.blown = true;
+        World.shatter();
+        const c = V(EARTH.x, EARTH.y + 2, 2);
+        World.burst(c, '#ffffff', 300, 16, 1.8, 1.1);
+        World.burst(c, '#ffb040', 700, 12, 2.6, 0.9);
+        World.burst(c, '#ff3a20', 700, 8, 3.2, 0.8);
+        World.quake(3);
+        flash('#ffffff');
+        Sound.earth(); Sound.boom(3); Sound.stun();
+      }
+    } else if (t < 4 && Math.random() < dt * 12) Sound.boom(rand(0.5, 2));
+    if (t >= 7) {
+      screen = 'end';
+      asteroids.forEach(a => World.remove(a.mesh));
+      missiles.forEach(m => World.remove(m.mesh));
+      asteroids = []; missiles = [];
+      if (boss) removeBoss();
+      panel(`<h2 class="r">Game over</h2><div class="text"><p>${end.name} is gone, and Marsas with it.</p>
+        <dl><dt>Score</dt><dd>${fmt(G.score)}</dd><dt>Most population</dt><dd>${fmt(G.best)}</dd><dt>Asteroids destroyed</dt><dd>${G.destroyed}</dd>
+        <dt>Crystal fragments</dt><dd>${G.frags}/6</dd><dt>Planets saved</dt><dd>${G.helped.length}</dd></dl></div>
+        <div class="row">${btn('again', 'Try again', 'primary')}${btn('menu', 'Main menu')}</div>`);
+      const mode = G.mode;
+      on({ again: () => start(mode), menu: title });
+    }
+  }
   function hitEarth(a) {
     a.dead = true;
     const p = a.mesh.position;
@@ -125,25 +203,30 @@
     World.flash();
     World.quake(0.4 + a.r * 0.5);
     Sound.earth();
-    G.hits++;
-    G.clean = 0;
-    G.streak++;
+    if (test.safe) return;
+    if (countHit()) return;
     G.energy = Math.max(0, G.energy - Math.round(40 * a.r));
     if (G.forming) {
-      G.forming = 3; G.lastTick = 4; G.streak = 0;
+      G.forming = 3; G.lastTick = 4;
       toast('Earth was hit. Life cannot form yet!', '#ff4040');
+      saveRun();
       return;
     }
     const [pct, flat] = SIZES[a.kind].loss;
-    let loss = Math.min(G.pop, G.pop * pct + flat);
-    if (G.streak >= 5) { loss = G.pop; toast('Five hits in a row. Catastrophe!', '#ff4040'); }
+    const loss = Math.min(G.pop, G.pop * pct + flat);
     G.pop -= loss;
     G.lost += loss;
     if (G.pop < 1) extinction();
+    if (screen === 'playing') saveRun();
   }
 
   function extinction() {
-    G.pop = 0; G.forming = 5; G.lastTick = 6; G.streak = 0; G.extinctions++;
+    if (G.away) {
+      G.pop = 0;
+      if (!G.away.dead) failMission();
+      return;
+    }
+    G.pop = 0; G.forming = 5; G.lastTick = 6; G.extinctions++;
     shields.forEach(s => World.remove(s.mesh));
     shields = [];
     toast('All life is lost. It must be formed again.', '#ff4040');
@@ -166,7 +249,7 @@
     World.burst(p.mesh.position, p.color, 90, 6, 1.2, 0.6);
     Sound.crystal();
     G.pendingCrystal = false;
-    G.pop += G.lost; G.lost = 0; G.hits = 0; G.streak = 0;
+    G.pop += G.lost; G.lost = 0; G.hits = 0;
     G.score += 1000;
     if (p.lumeo) {
       G.lumeo = true;
@@ -183,57 +266,104 @@
   }
 
   /* ---------- shields ---------- */
+  const onScreen = a => Math.abs(a.mesh.position.x) < World.view.w / 2 + a.r && a.mesh.position.y < World.view.top + a.r;
+
+  // destroyed outright: no fragments are left behind
+  function vaporize(a, color) {
+    if (a.dead) return;
+    a.dead = true;
+    const p = a.mesh.position;
+    World.burst(p, color, 24 + a.r * 30, 5, 0.8, 0.45);
+    World.burst(p, '#ffffff', 6, 2, 0.3, 0.9);
+    Sound.boom(a.r);
+    G.destroyed++;
+    G.score += SIZES[a.kind].score;
+    gainEnergy(SIZES[a.kind].energy);
+  }
+
+  function flash(color) {
+    const el = $('flash');
+    el.style.background = color;
+    el.classList.remove('go');
+    void el.offsetWidth;          // restart the animation
+    el.classList.add('go');
+  }
+
   function cast(id) {
     if (screen !== 'playing') return;
     const s = SHIELDS.find(x => x.id === id);
     if (!unlocked().includes(s)) return;
-    if (G.forming || G.energy < s.cost || G.cooldowns[id] > 0) { Sound.denied(); return; }
-    G.energy -= s.cost;
-    G.cooldowns[id] = s.cooldown;
+    if (id === 'lumeo' && shields.some(x => x.def.id === 'lumeo')) {   // lower the master shield
+      shields = shields.filter(x => (x.def.id !== 'lumeo' ? true : (World.remove(x.mesh), false)));
+      Sound.tick();
+      return;
+    }
+    const ready = test.free || (G.energy >= s.cost && !(G.cooldowns[id] > 0));
+    if (G.forming || !ready) { Sound.denied(); return; }
+    if (!test.free) { G.energy -= s.cost; G.cooldowns[id] = s.cooldown; }
     Sound.shield();
-    const radius = R + s.range * 0.7;
-    const mesh = World.shield(s.color, radius);
-    shields.push({ def: s, mesh, radius, t: 0, life: s.duration || 0.9 });
+
+    // instant effects: nothing stays around the planet
     if (id === 'purple') {
       asteroids.forEach(a => {
-        if (a.mesh.position.distanceTo(EARTH) < radius + a.r) { a.frozen = 8; a.mesh.material = World.iceMat; }
+        if (a.dead || !onScreen(a)) return;
+        a.frozen = 8;
+        a.mesh.material = World.iceMat;
+        World.burst(a.mesh.position, '#bfe4ff', 18, 2.5, 0.7, 0.4);
       });
-      if (boss) boss.frozen = 4;
+      flash('#9a5cff');
+      return;
     }
     if (id === 'turquoise') {
-      asteroids.slice().forEach(a => { if (a.mesh.position.distanceTo(EARTH) < radius + a.r) destroy(a, true); });
-      // destroying big rocks makes pieces; clear those too
-      asteroids.slice().forEach(a => destroy(a, true));
-      if (boss) hurtBoss(30);
+      asteroids.slice().forEach(a => { if (onScreen(a)) vaporize(a, '#35d6d0'); });
+      flash('#35d6d0');
       World.quake(1);
+      return;
+    }
+
+    const radius = R + s.range * 0.7;
+    const mesh = World.shield(s.color, radius);
+    shields.push({ def: s, mesh, radius, t: 0, life: s.duration || Infinity });
+    if (id === 'lumeo') {
+      asteroids.slice().forEach(a => { if (onScreen(a)) vaporize(a, '#ffe14a'); });
+      flash('#ffe14a');
+      World.quake(1.2);
     }
   }
 
   function updateShields(dt, time) {
     for (const s of shields) {
       s.t += dt;
-      const u = s.mesh.material.uniforms;
+      const id = s.def.id, u = s.mesh.material.uniforms;
       u.time.value = time;
-      const instant = !s.def.duration;
-      u.fade.value = instant ? 1 - s.t / s.life : Math.min(1, s.t * 3) * (s.life - s.t < 2 ? 0.4 + 0.6 * Math.abs(Math.sin(s.t * 9)) : 1);
-      if (instant) { s.mesh.scale.setScalar(0.6 + 0.4 * Math.min(1, s.t * 2.5)); continue; }
+      u.fade.value = Math.min(1, s.t * 3) * (s.life - s.t < 2 ? 0.4 + 0.6 * Math.abs(Math.sin(s.t * 9)) : 1);
       // particles streaming along the rim
+      const rim = a => V(EARTH.x + Math.cos(a) * s.radius, EARTH.y + Math.sin(a) * s.radius);
       for (let i = 0; i < 3; i++) {
-        const a = rand(-0.1, Math.PI + 0.1), r = s.radius;
-        World.spark(V(EARTH.x + Math.cos(a) * r, EARTH.y + Math.sin(a) * r), s.def.color, -Math.sin(a) * 1.5, Math.cos(a) * 1.5, 0, 0.5, 0.35);
+        const a = rand(-0.1, Math.PI + 0.1);
+        World.spark(rim(a), s.def.color, -Math.sin(a) * 1.5, Math.cos(a) * 1.5, 0, 0.5, 0.35);
+      }
+      // the hidden spikes crackle now and then
+      if (id === 'blue' && Math.random() < dt * 9) {
+        const a = rand(0.3, Math.PI - 0.3);
+        World.bolt(rim(a), rim(a + rand(-0.25, 0.25)).add(V(rand(-0.7, 0.7), rand(-0.3, 0.9))), '#5aa0ff');
       }
       for (const a of asteroids) {
         if (a.dead) continue;
         const rel = a.mesh.position.clone().sub(EARTH), dist = rel.length();
-        if (dist > s.radius + a.r) continue;
-        const n = rel.divideScalar(dist), id = s.def.id;
+        if (dist > s.radius + a.r + (id === 'blue' ? 1.5 : 0)) continue;
+        const n = rel.divideScalar(dist);
         if (id === 'yellow') {
           a.dead = true; G.destroyed++; G.score += SIZES[a.kind].score;
           World.burst(a.mesh.position, '#ffd21e', 30, 2.5, 0.7, 0.4);
-        } else if (id === 'red' || id === 'lumeo') {
+        } else if (id === 'red') {
           if (a.vel.dot(n) < 0) { a.vel.reflect(n).multiplyScalar(1.6); a.reflected = true; World.burst(a.mesh.position, s.def.color, 14, 3, 0.5); }
         } else if (id === 'blue') {
-          destroy(a);
+          if (!onScreen(a)) continue;
+          World.bolt(EARTH.clone().addScaledVector(n, s.radius), a.mesh.position, '#5aa0ff');
+          vaporize(a, '#5aa0ff');
+        } else if (id === 'lumeo') {
+          vaporize(a, '#ffe14a');
         } else { // green barrier: rocks stop and crumble against it
           a.vel.set(0, 0, 0);
           a.mesh.position.copy(EARTH).addScaledVector(n, s.radius + a.r);
@@ -251,14 +381,14 @@
     bulesor: { name: 'Bulesor, hurler of worlds', color: '#ff8a1e', hp: 70, size: 1.35 },
     malug: { name: 'Malug', color: '#c02cff', hp: 260, size: 1.8 },
   };
-  function summon(id) {
-    const def = BOSSES[id], model = World.boss(def.color, def.size);
+  function summon(id, custom) {
+    const def = custom || BOSSES[id], model = World.boss(def.color, def.size);
     model.group.position.set(0, World.view.top + 4, 0);
     boss = { id, def, model, hp: def.hp * (G.mode === 'endless' ? 1 + G.bossesDone * 0.3 : 1), t: 0, throwT: 3, soakT: 8, soaking: 0, frozen: 0, tether: World.tether(def.color) };
     boss.max = boss.hp;
     boss.tether.visible = false;
     Sound.boss();
-    toast(`${def.name} has entered the Milky Way!`, def.color, 4);
+    toast(`${def.name} has entered the ${G.away ? G.away.who.galaxy : 'Milky Way'}!`, def.color, 4);
     ui();
   }
   function removeBoss() {
@@ -267,6 +397,7 @@
     boss = null;
     $('boss').hidden = true;
   }
+  // only Marsas's missiles may call this: shields, beam and portal cannot harm the main enemies
   function hurtBoss(n) {
     if (!boss) return;
     boss.hp -= n;
@@ -275,13 +406,13 @@
     World.burst(p, color, 250, 9, 1.8, 0.8);
     World.burst(p, '#ffffff', 80, 5, 1.2, 1);
     World.quake(1.3); Sound.earth(); Sound.crystal();
-    G.score += id === 'malug' ? 20000 : 5000;
-    G.bossesDone++;
+    G.score += id === 'malug' && !G.away ? 20000 : 5000;
+    if (!G.away) G.bossesDone++;
     gainEnergy(300);
     removeBoss();
-    toast(id === 'malug' ? 'Malug is no more!' : 'The intruder is destroyed!', '#ffe14a');
-    if (id === 'malug' && G.mode === 'story') finish(true);
-    else saveRun();
+    toast(id === 'malug' && !G.away ? 'Malug is no more!' : 'The intruder is destroyed!', '#ffe14a');
+    if (id === 'malug' && !G.away && G.mode === 'story' && G.black && !G.won) { G.won = true; finish(true); }
+    saveRun();
   }
   function updateBoss(dt, time) {
     const b = boss, m = b.model.group;
@@ -304,11 +435,11 @@
     }
     // Vokrar and Malug soak life through a tether until a shield cuts it
     if (b.id !== 'bulesor') {
-      if (b.soaking <= 0 && (b.soakT -= dt) <= 0) { b.soaking = 4; b.soakT = 9; Sound.boss(); toast('It is soaking the life of Earth! Shoot it or raise a shield!', b.def.color); }
+      if (b.soaking <= 0 && (b.soakT -= dt) <= 0) { b.soaking = 4; b.soakT = 9; Sound.boss(); toast(`It is soaking the life of ${planetName()}! Shoot it or raise a shield!`, b.def.color); }
       if (b.soaking > 0) b.soaking -= dt;
     }
-    const cut = shields.some(s => s.def.duration);
-    const active = b.soaking > 0 && !cut && !G.forming;
+    const cut = shields.length > 0;
+    const active = b.soaking > 0 && !cut && !G.forming && G.pop > 0;
     b.tether.visible = active;
     if (active) {
       const end = V(EARTH.x, EARTH.y + R), pos = b.tether.geometry.attributes.position;
@@ -377,44 +508,45 @@
     missiles = missiles.filter(m => (m.life > 0 && m.mesh.position.y < World.view.top + 3 ? true : (World.remove(m.mesh), false)));
   }
 
+  function toggleBeam() {
+    if (screen !== 'playing' || !G.lumeo) return;
+    G.beamOn = !G.beamOn;
+    if (G.beamOn) Sound.shield(); else { closePortal(); Sound.tick(); }
+  }
+
+  // rises from the Earth's core straight up, independent of Marsas
   function updateBeam(dt, time) {
-    const on = G.lumeo && input.beam && !G.stun;
-    beam.group.visible = on;
-    if (!on) return;
-    const from = onOrbit(G.angle, ORBIT + 0.4), dir = radial(G.angle);
-    beam.group.position.copy(from);
-    beam.group.rotation.z = G.angle;
-    const width = (G.black ? 1.9 : 1) * (1 + Math.sin(time * 40) * 0.12);
-    beam.outer.material.color.set(G.black ? '#8a2cff' : '#ffcc22');
-    beam.inner.material.color.set(G.black ? '#000000' : '#ffffff');
-    beam.inner.material.blending = G.black ? THREE.NormalBlending : THREE.AdditiveBlending;
-    beam.outer.scale.set(0.34 * width, 40, 0.34 * width);
-    beam.inner.scale.set(0.11 * width, 40, 0.11 * width);
-    const inBeam = (p, r) => {
-      const rel = p.clone().sub(from).setZ(0), along = rel.dot(dir);
-      return along > 0 && rel.addScaledVector(dir, -along).length() < r + 0.3 * width;
-    };
-    for (const a of asteroids) if (!a.dead && inBeam(a.mesh.position, a.r)) damage(a, 30);
-    if (boss && inBeam(boss.model.group.position, boss.def.size)) {
-      hurtBoss(dt * (G.black ? 22 : 8));
-      if (boss) World.burst(boss.model.group.position, G.black ? '#8a2cff' : '#ffcc22', 2, 5, 0.3, 0.6);
-    }
-    if (Math.random() < dt * 10) Sound.beam();
+    beam.group.visible = G.beamOn;
+    if (!G.beamOn) return;
+    beam.group.position.copy(EARTH);
+    const width = 1 + Math.sin(time * 40) * 0.12;
+    beam.outer.scale.set(0.42 * width, 40, 0.42 * width);
+    beam.inner.scale.set(0.13 * width, 40, 0.13 * width);
+    const touches = (p, r) => p.y > EARTH.y && Math.abs(p.x - EARTH.x) < r + 0.42;
+    for (const a of asteroids) if (!a.dead && touches(a.mesh.position, a.r)) vaporize(a, '#ffcc22');
+    for (let i = 0; i < 2; i++) World.spark(V(EARTH.x + rand(-0.3, 0.3), rand(EARTH.y, World.view.top)), '#ffd84a', 0, rand(3, 8), 0, 0.5, 0.35);
+    if (Math.random() < dt * 8) Sound.beam();
   }
 
   function openPortal() {
     if (screen !== 'playing' || !G.lumeo) return;
-    if (G.portalCool > 0 || G.forming) { Sound.denied(); return; }
-    G.portalCool = 45;
+    if (portal) { closePortal(); Sound.tick(); return; }
+    if (!G.beamOn) { Sound.denied(); toast('Activate the yellow crystal beam first (F)', '#ffcc22', 1.8); return; }
+    if (G.forming) { Sound.denied(); return; }
     const mesh = World.glow('#7a3cff', 1, 0.95);
     mesh.position.set(0, 3, 0);
     World.scene.add(mesh);
     portal = { mesh, t: 0 };
     Sound.shield(); Sound.boss();
   }
+  function closePortal() {
+    if (!portal) return;
+    World.remove(portal.mesh);
+    portal = null;
+  }
   function updatePortal(dt) {
     portal.t += dt;
-    const size = Math.min(1, portal.t * 2) * Math.min(1, (5 - portal.t) * 2) * 7;
+    const size = Math.min(1, portal.t * 2) * (7 + Math.sin(portal.t * 4) * 0.4);
     portal.mesh.scale.set(size, size, 1);
     const c = portal.mesh.position;
     for (let i = 0; i < 6; i++) {
@@ -427,11 +559,213 @@
       a.vel.lerp(to.normalize().multiplyScalar(9), Math.min(1, dt * 3));
       if (d < 1) { a.dead = true; G.destroyed++; G.score += SIZES[a.kind].score; World.burst(c, '#b488ff', 20, 3); }
     }
-    if (portal.t >= 5) { World.remove(portal.mesh); portal = null; }
+  }
+
+  /* ---------- travelling to other galaxies ---------- */
+  const PORTAL_AT = () => V(0, 3, 0);
+  const ease = k => k * k * (3 - 2 * k);
+
+  function resetShip() {
+    ship.body.position.set(0, ORBIT, 0);
+    ship.body.rotation.z = 0;
+    ship.body.scale.setScalar(1);
+  }
+
+  function showPlanet(away) {
+    World.setPlanet(away ? away.index : null, !!away?.dead);
+    if (away?.dead) World.setLife(0);
+  }
+
+  // where the ship's body has to be (in its orbit's coordinates) to appear at a world point
+  function shipLocal(world) {
+    ship.group.updateMatrixWorld(true);
+    return ship.group.worldToLocal(world.clone());
+  }
+
+  function enterPortal() {
+    if (screen !== 'playing' || !portal) return;
+    screen = 'travel';
+    input.fire = false;
+    ship.group.visible = true;
+    trip = { phase: 'in', t: 0 };
+    Sound.shield();
+  }
+
+  // leave everything behind at this planet
+  function emptySky() {
+    clearBattle();
+    G.beamOn = false;
+    beam.group.visible = false;
+    World.laser.visible = false;
+  }
+  function clearBattle() {
+    asteroids.forEach(a => World.remove(a.mesh));
+    missiles.forEach(m => World.remove(m.mesh));
+    shields.forEach(s => World.remove(s.mesh));
+    pickups.forEach(p => World.remove(p.mesh));
+    pickups = [];
+    G.pendingCrystal = false;
+    asteroids = []; missiles = []; shields = [];
+    if (boss) removeBoss();
+    closePortal();
+  }
+
+  function chooseGalaxy() {
+    screen = 'page';
+    const here = G.away ? G.away.index : -1;
+    const cards = MISSIONS.map((m, i) => {
+      if (i === here) return '';
+      const who = GUARDIANS[m.g], done = G.helped.includes(i);
+      return `<button data-a="m${i}" class="btn world" style="--c:${who.color}"><b>${who.galaxy}</b>${who.name}<small>Planet ${who.planet}</small>
+        <small class="${done ? 'g' : 'r'}">${done ? 'Saved' : (who.fallen ? 'Life vanished · ' : '') + 'Enemy: ' + who.enemy}</small></button>`;
+    }).join('');
+    panel(`<h2>Where does the portal lead?</h2><div class="cards">${cards}</div>
+      <div class="row">${here >= 0 ? btn('home', 'Return to Earth', 'primary') : ''}${btn('stay', 'Stay here')}</div>`, 'wide');
+    const map = { home: () => startTunnel(null), stay: () => { close(); screen = 'travel'; trip = { phase: 'out', t: 0 }; } };
+    MISSIONS.forEach((m, i) => { map['m' + i] = () => startTunnel(i); });
+    on(map);
+  }
+
+  function startTunnel(index) {
+    close();
+    screen = 'travel';
+    trip = { phase: 'tunnel', t: 0, index };
+    cine.hidden = false;
+    $('hud').hidden = true;
+    drawTunnel(0, index);
+    if (index !== null) World.prepare(index);   // paint the planet while the tunnel is up
+    Sound.shield(); Sound.boss();
+  }
+
+  function arrive(index) {
+    if (G.away) G.planets[G.away.index] = planetState();
+    const home = G.away ? G.away.home : { pop: G.pop, lost: G.lost, hits: G.hits, streak: G.streak, forming: G.forming };
+    emptySky();
+    if (index === null) {
+      G.away = null;
+      Object.assign(G, home);
+    } else {
+      const m = MISSIONS[index], who = GUARDIANS[m.g], saved = G.helped.includes(index);
+      const dead = who.fallen && !saved;
+      G.away = { index, who, home, dead, saved, queue: saved ? [] : m.enemies.slice(), wait: 3 };
+      const was = G.planets[index] || { lost: 0, hits: 0, streak: 0 };
+      Object.assign(G, was, { pop: dead ? 0 : was.pop >= 1 ? was.pop : 500e6, forming: 0 });
+    }
+    showPlanet(G.away);
+    G.angle = 0;
+    input.pointerAngle = 0;
+    ship.group.rotation.z = 0;
+    cine.hidden = true;
+    $('hud').hidden = false;
+    trip = { phase: 'out', t: 0 };
+    screen = 'travel';
+  }
+
+  const planetState = () => ({ pop: G.pop, lost: G.lost, hits: G.hits, streak: G.streak });
+
+  function failMission() {
+    toast(`${G.away.who.planet} has fallen. Marsas is pulled back home.`, '#ff4040', 4);
+    startTunnel(null);
+  }
+
+  function updateMission(dt) {
+    const m = G.away;
+    if (boss || m.saved) return;
+    if ((m.wait -= dt) > 0) return;
+    if (m.queue.length) {
+      const e = m.queue.shift();
+      summon(e.style, e);
+      m.wait = 2;
+      return;
+    }
+    m.saved = true;
+    if (m.dead) { m.dead = false; G.pop = 1e6; }
+    G.helped.push(m.index);
+    G.score += 10000;
+    showPlanet(m);
+    saveRun();
+    Sound.crystal();
+    const all = G.helped.length === MISSIONS.length;
+    toast(all ? 'Every galaxy is safe. You are the greatest guardian of all time!' : `${m.who.planet} is saved! Open a portal (F, 8) and press E to travel on.`, m.who.color, 7);
+  }
+
+  function updateTravel(dt) {
+    const t = (trip.t += dt);
+    if (trip.phase === 'in') {          // Marsas spirals into the portal
+      const k = ease(Math.min(1, t / 1.6));
+      const goal = shipLocal(PORTAL_AT());
+      ship.body.position.set(0, ORBIT, 0).lerp(goal, k);
+      ship.body.position.x += Math.sin(k * Math.PI * 3) * (1 - k) * 1.2;
+      ship.body.rotation.z = k * k * 14;
+      ship.body.scale.setScalar(Math.max(0.02, 1 - k * k));
+      const p = ship.body.getWorldPosition(V(0, 0));
+      for (let i = 0; i < 3; i++) World.spark(p, i ? '#ffd84a' : '#b488ff', rand(-1, 1), rand(-1, 1), 0, 0.6, 0.45);
+      if (portal) portal.mesh.scale.setScalar(7 + k * 3);
+      if (t >= 1.7) {
+        World.burst(PORTAL_AT(), '#ffffff', 80, 7, 0.8, 0.7);
+        chooseGalaxy();
+      }
+    } else if (trip.phase === 'tunnel') {
+      drawTunnel(t, trip.index);
+      if (t >= 2.6) arrive(trip.index);
+    } else {                            // Marsas comes out and returns to orbit
+      if (!trip.mesh) {
+        closePortal();
+        trip.mesh = World.glow('#7a3cff', 7, 0.95);
+        trip.mesh.position.copy(PORTAL_AT());
+        World.scene.add(trip.mesh);
+      }
+      const k = ease(Math.min(1, t / 1.4));
+      ship.body.position.copy(shipLocal(PORTAL_AT())).lerp(V(0, ORBIT), k);
+      ship.body.rotation.z = (1 - k) * (1 - k) * 12;
+      ship.body.scale.setScalar(Math.max(0.02, k));
+      const size = 7 * Math.min(1, (1.7 - t) * 2);
+      trip.mesh.scale.set(size, size, 1);
+      World.spark(ship.body.getWorldPosition(V(0, 0)), '#ffd84a', 0, 0, 0, 0.5, 0.5);
+      if (t >= 1.7) {
+        World.remove(trip.mesh);
+        trip = null;
+        resetShip();
+        screen = 'playing';
+        if (G.away) toast(`${G.away.who.name} · Planet ${G.away.who.planet}${G.away.saved ? ' is at peace' : ' needs you!'}`, G.away.who.color, 4);
+        else toast('Home. The Earth awaits its guardian.', '#ffd21e');
+      }
+    }
+  }
+
+  function drawTunnel(t, index) {
+    const w = (cine.width = window.innerWidth), h = (cine.height = window.innerHeight), g2 = cine.getContext('2d');
+    const who = index === null ? { color: '#ffd21e', galaxy: 'Milky Way Galaxy' } : GUARDIANS[MISSIONS[index].g];
+    const cx = w / 2, cy = h / 2, max = Math.hypot(cx, cy);
+    g2.fillStyle = '#04010c'; g2.fillRect(0, 0, w, h);
+    g2.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 150; i++) {
+      const a = i * 2.399 + t * 0.9, k = (i * 0.137 + t * (0.55 + (i % 5) * 0.12)) % 1;
+      const r0 = k * k * max, r1 = r0 + 20 + k * k * 160;
+      g2.strokeStyle = i % 3 ? who.color : '#8a4cff';
+      g2.globalAlpha = k;
+      g2.lineWidth = 1 + k * 3;
+      g2.beginPath();
+      g2.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      g2.lineTo(cx + Math.cos(a + 0.18) * r1, cy + Math.sin(a + 0.18) * r1);
+      g2.stroke();
+    }
+    g2.globalCompositeOperation = 'source-over';
+    // the little crescent of Marsas, rolling through the tunnel
+    g2.globalAlpha = 1;
+    g2.save();
+    g2.translate(cx + Math.sin(t * 5) * 26, cy + Math.cos(t * 4) * 18);
+    g2.rotate(Math.sin(t * 3) * 0.6);
+    g2.strokeStyle = '#ffd84a'; g2.shadowColor = '#ffd84a'; g2.shadowBlur = 22; g2.lineWidth = 6; g2.lineCap = 'round';
+    g2.beginPath(); g2.arc(0, 90, 100, Math.PI * 1.36, Math.PI * 1.64); g2.stroke();
+    g2.restore();
+    g2.fillStyle = who.color; g2.textAlign = 'center';
+    g2.font = `${Math.max(14, Math.min(w, h) * 0.04)}px Michroma, sans-serif`;
+    g2.fillText(who.galaxy.toUpperCase(), cx, h * 0.82);
   }
 
   /* ---------- input ---------- */
-  const input = { keys: {}, mouse: false, fire: false, beam: false, rightDown: false, pointerAngle: 0 };
+  const input = { keys: {}, mouse: false, fire: false, pointerAngle: 0 };
   const ray = new THREE.Raycaster(), ground = new THREE.Plane(V(0, 0, 1), 0), hit = V(0, 0);
   function aimAt(e) {
     ray.setFromCamera({ x: (e.clientX / window.innerWidth) * 2 - 1, y: 1 - (e.clientY / window.innerHeight) * 2 }, World.camera);
@@ -441,12 +775,12 @@
   window.addEventListener('pointermove', aimAt);
   World.renderer.domElement.addEventListener('pointerdown', e => {
     Sound.init(); aimAt(e);
-    if (e.button === 2) input.rightDown = true; else input.fire = true;
+    if (e.button === 2) toggleBeam(); else input.fire = true;
   });
-  window.addEventListener('pointerup', e => { if (e.button === 2) input.rightDown = false; else input.fire = false; });
-  window.addEventListener('pointercancel', () => { input.fire = input.rightDown = false; });
+  window.addEventListener('pointerup', e => { if (e.button !== 2) input.fire = false; });
+  window.addEventListener('pointercancel', () => { input.fire = false; });
   window.addEventListener('contextmenu', e => e.preventDefault());
-  window.addEventListener('blur', () => { input.keys = {}; input.fire = input.rightDown = false; if (screen === 'playing') pause(); });
+  window.addEventListener('blur', () => { input.keys = {}; input.fire = false; if (screen === 'playing') pause(); });
   window.addEventListener('keydown', e => {
     const k = e.code;
     if (k === 'Space' || k.startsWith('Arrow')) e.preventDefault();
@@ -455,18 +789,57 @@
     if (['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(k)) input.mouse = false;
     if (e.repeat) return;
     const n = /^(Digit|Numpad)([1-8])$/.exec(k);
-    if (n) { if (n[2] === '8') openPortal(); else if (G) cast(SHIELDS[n[2] - 1].id); }
+    if (n) { if (n[2] === '8') openPortal(); else if (G) cast(SHIELDS.find(s => s.key === +n[2]).id); }
+    if (k === 'KeyF') toggleBeam();
+    if (k === 'KeyT') toggleTools();
+    if (k === 'KeyE') enterPortal();
     if (k === 'KeyP' || k === 'Escape') { if (screen === 'playing') pause(); else if (screen === 'paused') resume(); }
     if (k === 'KeyM') toast(Sound.toggle() ? 'Sound off' : 'Sound on', '#9fd8ff', 1.2);
   });
   window.addEventListener('keyup', e => { input.keys[e.code] = false; });
+
+  /* ---------- test tools ---------- */
+  const tools = $('tools');
+  function toggleTools(show = tools.hidden) {
+    if (!G) return;
+    tools.hidden = !show;
+  }
+  tools.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => {
+    test.speed = +b.dataset.speed;
+    if (test.speed > 1) G.tested = true;
+    tools.querySelectorAll('[data-speed]').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+    b.blur();
+  }));
+  $('t-free').addEventListener('change', e => { test.free = e.target.checked; if (test.free) G.tested = true; e.target.blur(); });
+  $('t-crystal').addEventListener('click', e => {
+    e.target.blur();
+    if (screen !== 'playing' || G.away || G.pendingCrystal || G.lumeo) return;
+    G.tested = true;
+    G.forming = 0;
+    G.pop = Math.max(G.pop, G.frags < 6 ? CRYSTALS[G.frags].at : LUMEO_AT);
+  });
+  let nextBoss = 0;
+  $('t-boss').addEventListener('click', e => {
+    e.target.blur();
+    if (screen !== 'playing' || G.away || boss) return;
+    G.tested = true;
+    summon(['vokrar', 'bulesor', 'malug'][nextBoss++ % 3]);
+  });
+  $('t-safe').addEventListener('change', e => { test.safe = e.target.checked; if (test.safe) G.tested = true; e.target.blur(); });
+  $('t-hit').addEventListener('click', e => {
+    e.target.blur();
+    if (screen !== 'playing') return;
+    G.tested = true;
+    World.flash(); World.quake(0.8); Sound.earth();
+    if (!countHit()) saveRun();
+  });
+  $('t-close').addEventListener('click', () => toggleTools(false));
 
   /* ---------- main update ---------- */
   function update(dt, time) {
     G.time += dt;
     G.cool -= dt;
     G.stun = Math.max(0, G.stun - dt);
-    G.portalCool = Math.max(0, G.portalCool - dt);
     for (const k in G.cooldowns) G.cooldowns[k] = Math.max(0, G.cooldowns[k] - dt);
 
     // move Marsas
@@ -479,21 +852,22 @@
     ship.core.material.color.set(G.stun ? '#ff3030' : G.black ? '#9a4cff' : '#ffe9a0');
     ship.group.visible = !G.stun || Math.floor(time * 14) % 2 === 0;
 
-    input.beam = input.rightDown || !!k.KeyF;
     if ((input.fire || k.Space) && G.cool <= 0 && !G.stun) shoot();
     World.laser.visible = G.frags >= 3;
     World.laser.position.copy(onOrbit(G.angle, ORBIT + 0.5));
     World.laser.rotation.z = G.angle;
 
     // life and population
-    if (G.forming) {
+    if (G.away) {
+      if (G.away.saved) G.pop = Math.min(800e6, G.pop + 4e6 * dt);
+    } else if (G.forming) {
       G.forming = Math.max(0, G.forming - dt);
       const tick = Math.ceil(G.forming);
       if (tick < G.lastTick && tick > 0) { G.lastTick = tick; Sound.tick(); }
       if (!G.forming) { G.pop = 1e6; Sound.crystal(); toast('Life has formed!', '#6fd64a'); }
     } else {
       const gain = (750e3 + 80e3 * G.frags + (G.frags === 6 ? 700e3 : 0)) * (G.mode === 'endless' ? 0.55 : 1);
-      G.pop += gain * dt;
+      G.pop += gain * test.speed * dt;
       G.best = Math.max(G.best, G.pop);
       if ((G.tributeT -= dt) <= 0) {
         G.tributeT = 10;
@@ -508,11 +882,12 @@
     World.setLife(Math.min(1, G.pop / 400e6 + (G.pop > 0 ? 0.15 : 0)));
 
     // bosses
-    if (!boss) {
+    if (G.away) updateMission(dt);
+    else if (!boss) {
       if (G.mode === 'story') {
         if (G.frags >= 3 && G.bossesDone === 0 && !G.pendingCrystal) summon('vokrar');
         else if (G.frags >= 5 && G.bossesDone === 1 && !G.pendingCrystal) summon('bulesor');
-        else if (G.black) summon('malug');
+        else if (G.black && !G.won) summon('malug');
       } else if (G.time > 210 * (G.bossesDone + 1)) summon(['vokrar', 'bulesor', 'malug'][G.bossesDone % 3]);
     }
     if (boss) updateBoss(dt, time);
@@ -544,7 +919,6 @@
       // reflected rocks smash into others
       if (a.reflected) {
         for (const o of asteroids) if (o !== a && !o.dead && !o.reflected && p.distanceTo(o.mesh.position) < a.r + o.r) damage(o, 4);
-        if (boss && p.distanceTo(boss.model.group.position) < a.r + boss.def.size) { hurtBoss(6); destroy(a); continue; }
       }
       // Marsas: sturdy against small rocks, stunned by larger ones
       const rel = p.clone().sub(EARTH), dist = rel.length(), ang = Math.atan2(-rel.x, rel.y);
@@ -597,7 +971,11 @@
     bar.innerHTML = '';
     if (!G) return;
     const list = unlocked().map(s => ({ ...s, run: () => cast(s.id) }));
-    if (G.lumeo) list.push({ id: 'portal', key: 8, color: '#9a6cff', name: 'Portal', cost: 0, cooldown: 45, run: openPortal });
+    if (G.lumeo) {
+      list.push({ id: 'portal', key: 8, color: '#9a6cff', name: 'Portal', cost: 0, cooldown: 0, run: openPortal });
+      list.push({ id: 'beam', key: 'F', color: '#ffcc22', name: 'Yellow crystal beam', cost: 0, cooldown: 0, run: toggleBeam });
+      list.sort((a, b) => (a.id === 'beam') - (b.id === 'beam') || a.key - b.key);
+    }
     for (const s of list) {
       const b = document.createElement('button');
       b.className = 'shield';
@@ -609,18 +987,22 @@
       b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); Sound.init(); s.run(); });
       bar.appendChild(b);
     }
-    $('beamhint').hidden = !G.lumeo;
     $('frags').innerHTML = CRYSTALS.map((c, i) => `<i class="gem${i < G.frags ? ' on' : ''}" style="--c:${c.color}"></i>`).join('');
   }
 
   function hud() {
     if (!G) return;
     const forming = G.forming > 0, n = unlocked().length;
+    set('poplabel', G.away ? 'Population of ' + G.away.who.planet : 'Population');
+    set('hitslabel', planetName() + ' hits');
+    set('streaklabel', planetName() + ' hit streak');
+    set('hitpointslabel', planetName() + ' hit points');
+    $('enter').hidden = !(portal && screen === 'playing');
     set('pop', G.pop < 1 ? 'ZERO' : fmt(G.pop));
     $('pop').className = G.pop < 1 ? 'r' : 'g';
     const goal = G.frags < 6 ? CRYSTALS[G.frags].at : G.lumeo ? 0 : LUMEO_AT;
     const prev = G.frags ? CRYSTALS[G.frags - 1].at : 0;
-    $('goal').hidden = !goal;
+    $('goal').hidden = !goal || !!G.away;
     if (goal) {
       $('goalfill').style.width = clamp(((G.pop - prev) / (goal - prev)) * 100, 0, 100) + '%';
       $('goalfill').style.background = G.frags < 6 ? CRYSTALS[G.frags].color : '#ffe14a';
@@ -648,12 +1030,13 @@
     set('destroyed', String(G.destroyed));
     set('growth', growthPct() + '%');
     set('ext', G.mode === 'endless' ? `Extinctions ${G.extinctions}/3` : '');
-    for (const s of [...unlocked(), ...(G.lumeo ? [{ id: 'portal', cost: 0, cooldown: 45 }] : [])]) {
+    for (const s of [...unlocked(), ...(G.lumeo ? [{ id: 'portal', cost: 0, cooldown: 0 }, { id: 'beam', cost: 0, cooldown: 0 }] : [])]) {
       const el = $('sh-' + s.id);
       if (!el) continue;
-      const cd = s.id === 'portal' ? G.portalCool : G.cooldowns[s.id] || 0;
-      el.querySelector('i').style.height = (cd / s.cooldown) * 100 + '%';
-      el.classList.toggle('ready', !cd && G.energy >= s.cost && !forming);
+      const cd = G.cooldowns[s.id] || 0;
+      el.querySelector('i').style.height = (s.cooldown ? (cd / s.cooldown) * 100 : 0) + '%';
+      el.classList.toggle('ready', (test.free && s.id !== 'portal') || (!cd && G.energy >= s.cost && !forming && (s.id !== 'portal' || G.beamOn)));
+      el.classList.toggle('on', s.id === 'beam' ? G.beamOn : s.id === 'portal' ? !!portal : s.id === 'lumeo' && shields.some(x => x.def.id === 'lumeo'));
     }
     $('boss').hidden = !boss;
     if (boss) { set('bossname', boss.def.name); $('bossfill').style.width = (boss.hp / boss.max) * 100 + '%'; $('bossfill').style.background = boss.def.color; }
@@ -668,6 +1051,8 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), secs * 1000);
   }
+
+  $('enter').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); enterPortal(); });
 
   /* ---------- menus ---------- */
   const overlay = $('overlay');
@@ -745,11 +1130,11 @@
       ${SHIELDS.map((s, i) => `<article style="--c:${s.color}"><i class="dot"></i>
         <b>${s.name}</b><span class="r">Requires: ${i < 6 ? CRYSTALS[i].title : 'Lumeo, the yellow core crystal'}</span>
         <span><u>Effect</u> ${s.effect}</span><span><u>Appearance</u> ${s.look}</span>
-        <span><u>Range</u> ${s.range} shield units</span><span><u>Cost</u> ${s.cost} shield points</span>
-        <span><u>Duration</u> ${s.duration ? s.duration + ' s' : 'instant'} · <u>Cooldown</u> ${s.cooldown} s</span><span><u>Key</u> ${s.key}</span></article>`).join('')}
+        <span><u>Range</u> ${s.range ? s.range + ' shield units' : 'whole screen'}</span><span><u>Cost</u> ${s.cost ? s.cost + ' shield points' : 'free'}</span>
+        <span><u>Duration</u> ${s.id === 'lumeo' ? 'timeless (on / off)' : s.duration ? s.duration + ' s' : 'instant'} · <u>Cooldown</u> ${s.cooldown ? s.cooldown + ' s' : 'none'}</span><span><u>Key</u> ${s.key}</span></article>`).join('')}
       </div><div class="cards">
       ${CRYSTALS.map(c => `<article style="--c:${c.color}"><i class="gem on" style="--c:${c.color}"></i><b>${c.title}</b><span>Found at ${fmt(c.at)} population</span>${c.powers.map(p => `<span>– ${p}</span>`).join('')}</article>`).join('')}
-      <article style="--c:#ffe14a"><b>Lumeo, the yellow core crystal</b><span>At ${fmt(LUMEO_AT)} population, summoned only with all fragments combined into one.</span><span>– Scorem Perfecortus (7)</span><span>– Yellow crystal beam (hold F or right mouse)</span><span>– Portal (8)</span></article>
+      <article style="--c:#ffe14a"><b>Lumeo, the yellow core crystal</b><span>At ${fmt(LUMEO_AT)} population, summoned only with all fragments combined into one.</span><span>– Scorem Perfecortus (7, on / off)</span><span>– Yellow crystal beam (F or right click, on / off)</span><span>– Portal (8, on / off, only while the beam is on)</span><span>– Travel to other galaxies (E)</span></article>
       </div><div class="row">${btn('next', 'Back', 'primary')}</div>`, 'wide');
     on({ next });
   }
@@ -757,27 +1142,27 @@
     screen = 'page';
     panel(`<h2>Controls</h2><div class="text"><dl>
       <dt>Move Marsas</dt><dd>Mouse, or ← → / A D</dd><dt>Fire</dt><dd>Hold left mouse or Space</dd>
-      <dt>Shields</dt><dd>Keys 1–7, or click them</dd><dt>Crystal beam</dt><dd>Hold F or right mouse (needs Lumeo)</dd>
-      <dt>Portal</dt><dd>Key 8 (needs Lumeo)</dd><dt>Pause · Sound</dt><dd>P or Esc · M</dd></dl>
-      <p>Small asteroids cannot hurt Marsas. Bigger ones stun it. Five Earth hits in a row end all life; destroying five asteroids without a hit clears the streak.</p></div>
+      <dt>Shields</dt><dd>Keys 1–7, or click them</dd><dt>Crystal beam</dt><dd>F or right click, on / off (needs Lumeo)</dd>
+      <dt>Portal</dt><dd>Key 8, on / off, while the beam is on</dd><dt>Enter the portal</dt><dd>E, while a portal is open</dd><dt>Test tools</dt><dd>T</dd><dt>Pause · Sound</dt><dd>P or Esc · M</dd></dl>
+      <p>Only Marsas’s missiles can destroy the main enemies. Shields, the beam and the portal cannot harm them.</p><p>Small asteroids cannot hurt Marsas. Bigger ones stun it. A planet can survive only four hits, ever: the fifth destroys it and Marsas, and the game is over.</p></div>
       <div class="row">${btn('next', 'Back', 'primary')}</div>`);
     on({ next });
   }
 
   function pause() {
     screen = 'paused';
-    panel(`<h2>Paused</h2><div class="col">${btn('go', 'Resume', 'primary')}${btn('codex', 'Shields & crystals')}${btn('help', 'Controls')}${btn('quit', 'Main menu')}</div>
+    panel(`<h2>Paused</h2><div class="col">${btn('go', 'Resume', 'primary')}${btn('codex', 'Shields & crystals')}${btn('help', 'Controls')}${btn('tools', 'Test tools')}${btn('quit', 'Main menu')}</div>
       <p class="dim">Progress is saved each time you collect a crystal.</p>`);
-    on({ go: resume, codex: () => codex(pause), help: () => help(pause), quit: title });
+    on({ go: resume, codex: () => codex(pause), help: () => help(pause), tools: () => { resume(); toggleTools(true); }, quit: title });
   }
-  function resume() { close(); screen = 'playing'; input.keys = {}; input.fire = input.rightDown = false; }
+  function resume() { close(); screen = 'playing'; input.keys = {}; input.fire = false; }
 
   function finish(won) {
     screen = 'end';
-    input.fire = input.rightDown = false;
-    const top = Math.max(store.get('top') || 0, G.score);
+    input.fire = false;
+    const top = Math.max(store.get('top') || 0, G.tested ? 0 : G.score);
     store.set('top', top);
-    store.set('save.' + G.mode, null);
+    if (!won) store.set('save.' + G.mode, null);
     $('hud').hidden = true;
     panel(`<h2 class="${won ? 'y' : 'r'}">${won ? 'The Greatest Guardian' : 'The watch has ended'}</h2>
       <div class="text"><p>${won
@@ -785,8 +1170,8 @@
         : 'Three times life was lost. Somewhere in the dark, Malug is laughing.'}</p>
       <dl><dt>Score</dt><dd>${fmt(G.score)}</dd><dt>Most population</dt><dd>${fmt(G.best)}</dd><dt>Asteroids destroyed</dt><dd>${G.destroyed}</dd>
       <dt>Crystal fragments</dt><dd>${G.frags}/6</dd><dt>Time</dt><dd>${Math.floor(G.time / 60)} min ${Math.floor(G.time % 60)} s</dd><dt>Best score</dt><dd>${fmt(top)}</dd></dl></div>
-      <div class="row">${btn('menu', 'Main menu', 'primary')}</div>`);
-    on({ menu: title });
+      <div class="row">${won ? btn('go', 'Keep guarding', 'primary') : ''}${btn('menu', 'Main menu', won ? '' : 'primary')}</div>`);
+    on({ menu: title, go: () => { $('hud').hidden = false; resume(); } });
   }
 
   /* ---------- the Black Crystal cinematic ---------- */
@@ -797,7 +1182,7 @@
     cineT = 0;
     cine.hidden = false;
     $('hud').hidden = true;
-    input.fire = input.rightDown = false;
+    input.fire = false;
     Sound.boss();
     ui();
   }
@@ -846,7 +1231,7 @@
       screen = 'playing';
       G.black = true;
       saveRun();
-      toast('Hold F or right mouse: unleash the Black Crystal beam', '#c58cff', 6);
+      toast('F: yellow crystal beam · 7: Scorem Perfecortus', '#ffe14a', 6);
     }
   }
 
@@ -859,6 +1244,8 @@
     if (!frozen) time += dt;
     if (screen === 'playing') update(dt, time);
     if (screen === 'cinema') drawCinema(dt);
+    if (screen === 'travel') updateTravel(dt);
+    if (screen === 'doom') updateDoom(dt);
     hud();
     World.render(frozen ? 0 : dt, time);
     requestAnimationFrame(frame);
@@ -870,6 +1257,6 @@
   // used for testing
   window.lobc = {
     state: () => G, screen: () => screen, boss: () => boss, count: () => asteroids.length,
-    step(sec, fire) { for (let i = 0; i < sec * 30; i++) { input.fire = !!fire; if (screen === 'playing') update(1 / 30, (time += 1 / 30)); else if (screen === 'cinema') drawCinema(1 / 30); } input.fire = false; hud(); World.render(1 / 30, time); },
+    step(sec, fire) { for (let i = 0; i < sec * 30; i++) { input.fire = !!fire; if (screen === 'playing') update(1 / 30, (time += 1 / 30)); else if (screen === 'cinema') drawCinema(1 / 30); else if (screen === 'travel') updateTravel(1 / 30); else if (screen === 'doom') updateDoom(1 / 30); } input.fire = false; hud(); World.render(1 / 30, time); },
   };
 })();

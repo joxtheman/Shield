@@ -13,18 +13,28 @@ Download the project and open `index.html` in a browser. It needs an internet co
 | Move Marsas | Mouse, or ← → / A D |
 | Fire | Hold left mouse or Space |
 | Shields | 1–7, or click them |
-| Crystal beam (needs Lumeo) | Hold F or right mouse |
-| Portal (needs Lumeo) | 8 |
+| Yellow crystal beam on/off (needs Lumeo) | F or right click |
+| Portal on/off (only while the beam is on) | 8 |
+| Enter an open portal | E |
+| Test tools | T |
 | Pause | P or Esc |
 | Sound on/off | M |
 
 - Life must form before the population can grow. Each time all life is lost, it has to form again.
 - Small asteroids cannot hurt Marsas. Bigger ones stun it.
-- Five Earth hits in a row end all life. Destroying five asteroids without a hit clears the streak.
-- A crystal fragment rises at every 100 million people, up to 600 million. Fly Marsas into it to collect it. It restores your lost population and clears your Earth hits.
+- A planet survives only four hits, ever. The fifth blows it apart along with Marsas, and the game is over. The hit streak never resets.
+- A crystal fragment rises at every 100 million people, up to 600 million. Fly Marsas into it to collect it. It restores your lost population and clears your Earth hits, but not the hit streak.
 - At 1 billion people, with all six fragments, Lumeo rises.
 
-**Modes:** *Story* leads to the Black Crystal and the final fight with Malug. *Endless* ends after three extinctions. Progress is saved in your browser when you collect a crystal or defeat a boss.
+**Modes:** *Story* leads to the Black Crystal and the final fight with Malug, and you can keep playing afterwards. *Endless* ends after three extinctions. Progress is saved in your browser when you collect a crystal or defeat a boss.
+
+## Other galaxies
+
+Once you have Lumeo, switch on the beam (F), open the portal (8) and press **E**. Marsas flies into the portal and you choose which guardian to help. Defeat their enemies to save the planet. Two guardians are gone and their planets have no life; beating their enemies brings life back. Earth's numbers wait unchanged while you are away, and you return the same way (F, 8, E).
+
+**Main enemies** can only be destroyed by Marsas's missiles. Shields protect against their attacks, but shields, the beam and the portal cannot harm them.
+
+Each of those planets has its own look and sky, and keeps its own hit streak.
 
 ## Shields
 
@@ -33,10 +43,14 @@ Download the project and open `index.html` in a browser. It needs an internet co
 | 1 | Depriate Annoesco | Stops everything from passing in | 100 |
 | 2 | Severula Infectucio | Teleports objects to a different dimension | 200 |
 | 3 | Extingium Dragori | Reverses the direction of objects | 400 |
-| 4 | Immunulsi Persoucio | Destroys everything within | 600 |
-| 5 | Ignitempra Consilicum | Freeze blast | 1000 |
-| 6 | Defenactus Agoeum | Devastating destruction | 2000 |
-| 7 | Scorem Perfecortus | The timeless master shield | 1500 |
+| 4 | Immunulsi Persoucio | Electrocutes and destroys nearby asteroids | 600 |
+| 5 | Ignitempra Consilicum | Instantly freezes every asteroid on screen | 1000 |
+| 6 | Defenactus Agoeum | Instantly destroys every asteroid on screen | 2000 |
+| 7 | Scorem Perfecortus | Timeless master shield: clears the screen, then destroys all that touches it, until switched off | Free |
+
+## Test tools
+
+Press **T** (or use the pause menu) to speed up population growth (x2 to x10), jump to the next crystal, summon a boss, or make shields free with no cooldowns. A run that uses them does not count towards the best score.
 
 ## The Legend
 

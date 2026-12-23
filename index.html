@@ -48,7 +48,20 @@
   .orb i { position: absolute; left: 0; right: 0; bottom: 0; background: #000c; }
   .orb em { position: relative; font-style: normal; font-size: .75em; color: #fff; }
   kbd { font: inherit; }
-  #beamhint { color: #ffe14a; font-size: .85em; }
+  .shield.on .orb { box-shadow: 0 0 6px #fff, 0 0 22px var(--c); border-width: 4px; }
+  #tools { position: absolute; left: 1.5%; top: 2%; pointer-events: auto; background: #000c; border: 1px solid #ffffff55; border-radius: 6px; padding: 10px; font-size: 10px; display: flex; flex-direction: column; gap: 8px; max-width: 260px; }
+  #tools div { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  #tools button { font: inherit; color: #fff; background: #111a; border: 1px solid #ffffff77; border-radius: 3px; padding: 5px 7px; cursor: pointer; text-transform: uppercase; }
+  #tools button[aria-pressed="true"] { background: #ffd21e; color: #000; border-color: #ffd21e; }
+  #tools label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #enter { pointer-events: auto; font: inherit; text-transform: uppercase; color: #fff; background: #3a1a7acc; border: 2px solid #b488ff; border-radius: 4px; padding: .7em 1.2em; cursor: pointer; box-shadow: 0 0 14px #7a3cff; }
+  .btn.world { display: flex; flex-direction: column; gap: 6px; align-items: center; border-color: var(--c); color: var(--c); line-height: 1.5; }
+  .btn.world b { font-weight: 400; font-size: 13px; }
+  .btn.world small { opacity: 1; color: #cfd3dc; }
+  .btn.world small.r { color: #ff5b5b; } .btn.world small.g { color: #3fd45a; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+  #flash.go { animation: flash .6s ease-out; }
+  @keyframes flash { from { opacity: .55; } to { opacity: 0; } }
 
   #overlay { position: fixed; inset: 0; overflow: auto; background: #000000d9; display: flex; padding: 24px 16px; z-index: 5; }
   #overlay.title { background: linear-gradient(#000000e6 0, #000000a0 65%, #00000020); }
@@ -101,7 +114,7 @@
 
 <div id="hud" hidden>
   <div id="top">
-    <b class="big">Population</b><b class="big g" id="pop">0</b>
+    <b class="big" id="poplabel">Population</b><b class="big g" id="pop">0</b>
     <div id="goal"><i id="goalfill"></i></div>
   </div>
   <div id="boss" hidden><span id="bossname"></span><div class="bar"><i id="bossfill"></i></div></div>
@@ -111,7 +124,7 @@
     <div><b class="score">Score</b><b class="score y" id="score">0</b></div>
     <div><b>Population points</b><b id="ppop"></b></div>
     <div><b>Population lost points</b><b class="b" id="plost"></b></div>
-    <div><b>Earth hit points</b><b class="b" id="phit"></b></div>
+    <div><b id="hitpointslabel">Earth hit points</b><b class="b" id="phit"></b></div>
     <div><b>Next tribute</b><b class="b" id="pnext"></b></div>
     <div class="stats">
       <div>Marsas speed: <span id="speed"></span></div>
@@ -124,21 +137,33 @@
     <div><b class="b">Shield points</b><b id="energy"></b></div>
     <div><b>Most population</b><b class="g" id="best"></b></div>
     <div><b>Population lost</b><b id="lost"></b></div>
-    <div><b>Earth hits</b><b class="g" id="hits"></b></div>
-    <div><b>Earth hit streak</b><b id="streak"></b></div>
+    <div><b id="hitslabel">Earth hits</b><b class="g" id="hits"></b></div>
+    <div><b id="streaklabel">Earth hit streak</b><b id="streak"></b></div>
     <div><b>Asteroids destroyed</b><b class="g" id="destroyed"></b></div>
     <div><b>Crystal fragments</b></div>
     <div class="gems" id="frags"></div>
   </div>
 
+  <div id="tools" hidden>
+    <div>Test tools (T)</div>
+    <div>Growth
+      <button data-speed="1" aria-pressed="true">x1</button><button data-speed="2">x2</button><button data-speed="3">x3</button>
+      <button data-speed="4">x4</button><button data-speed="5">x5</button><button data-speed="10">x10</button>
+    </div>
+    <label><input type="checkbox" id="t-free"> Free shields, no cooldowns</label>
+    <label><input type="checkbox" id="t-safe"> Planets cannot be damaged</label>
+    <div><button id="t-hit">Hit planet</button><button id="t-crystal">Next crystal</button><button id="t-boss">Summon boss</button><button id="t-close">Close</button></div>
+  </div>
+
   <div id="growth-line">Growth rate: <span id="growth"></span></div>
   <div id="ext"></div>
   <div id="bottom">
-    <div id="beamhint" hidden>Hold F / right mouse: crystal beam</div>
+    <button id="enter" hidden>Enter the portal (E)</button>
     <div id="shields"></div>
   </div>
 </div>
 
+<div id="flash"></div>
 <div id="toast" role="status"></div>
 <canvas id="cinema" hidden></canvas>
 <div id="overlay"></div>

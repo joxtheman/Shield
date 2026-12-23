@@ -521,6 +521,13 @@ const World = (() => {
   let current = null;
   function ship(name, color) {
     if (current) scene.remove(current);
+    const made = ally(name, color);
+    current = made.group;
+    shipParts = { group: made.group, body: made.body };
+    return made;
+  }
+  // a ship that flies beside yours
+  function ally(name, color) {
     const g = new THREE.Group(), body = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.3, metalness: 0.5, roughness: 0.35 });
     if (name === 'Marsas') {
@@ -553,8 +560,6 @@ const World = (() => {
     g.add(body);
     g.position.copy(EARTH);
     scene.add(g);
-    current = g;
-    shipParts = { group: g, body };
     return { group: g, body, core, mat };
   }
 
@@ -755,7 +760,7 @@ const World = (() => {
 
   return {
     EARTH, R, ORBIT, view, scene, camera, renderer, laser,
-    rock, rockMat, iceMat, cometMat, bolt, ship, crystal, missile, beam, shield, boss, tether, glow, spark, burst, render,
+    rock, rockMat, iceMat, cometMat, bolt, ship, ally, crystal, missile, beam, shield, boss, tether, glow, spark, burst, render,
     remove(o) { scene.remove(o); },
     quake(v) { shake = Math.min(1.4, shake + v); },
     flash() { earthMat.uniforms.flash.value = 1; },

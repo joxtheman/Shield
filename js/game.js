@@ -27,6 +27,7 @@
   let asteroids = [], missiles = [], shields = [], pickups = [], boss = null, portal = null;
   const test = { speed: 1, free: false, safe: false, noMaster: false };   // test tools (press T)
   let trip = null;                          // travelling through a portal
+  let allies = [], prison = null;           // the final battle in Andromeda
 
   // everything that belongs to one planet; the rest of the run is shared
   const PLANET_KEYS = ['frags', 'lumeo', 'pop', 'lost', 'hits', 'streak', 'energy', 'bossesDone', 'saved', 'beamOn', 'best', 'visited'];
@@ -35,21 +36,16 @@
   const pick = (o, keys) => Object.fromEntries(keys.map(k => [k, o[k]]));
   const planet = () => WORLDS[G.world];
   const guardian = () => GUARDIANS[planet().g];
-  const shipName = () => guardian().ship;
+  const HOME = 1;                           // Naboo, in Andromeda: the last battle
+  // in Andromeda it is Jorf who leads, because Maelon is in prison
+  const pilot = () => (G.world === HOME ? GUARDIANS[WORLDS[0].g] : guardian());
+  const shipName = () => pilot().ship;
   const planetName = () => guardian().planet;
   const planetRecord = i => (i === G.world ? G : G.planets[i]);
-  const beamsOn = () => WORLDS.filter((w, i) => { const p = planetRecord(i); return p && p.saved && p.beamOn; }).length;
+  const beamsOn = () => WORLDS.filter((w, i) => { const p = planetRecord(i); return i !== HOME && p && p.saved && p.beamOn; }).length;
+  const andromedaOpen = () => beamsOn() >= WORLDS.length - 1;
 
-  // saves from the older, Earth-only game keep their Earth progress
-  function loadSave(mode) {
-    const now = store.get('save2.' + mode);
-    if (now) return now;
-    const old = store.get('save.' + mode);
-    if (!old) return null;
-    const earth = { ...freshPlanet(), ...pick(old, ['frags', 'lumeo', 'pop', 'lost', 'hits', 'streak', 'energy', 'bossesDone', 'best']), visited: true };
-    earth.bossesDone = Math.min(earth.bossesDone || 0, 2);
-    return { mode, world: 0, score: old.score, destroyed: old.destroyed, time: old.time, extinctions: old.extinctions, tested: old.tested, planets: { 0: earth } };
-  }
+  const loadSave = mode => store.get('save3.' + mode);
 
   function newRun(mode, save) {
     clearWorld();
@@ -68,15 +64,60 @@
       cooldowns: {}, pendingCrystal: false, visited: true,
     });
     G.lastTick = G.forming + 1;
-    ship = World.ship(who.ship, G.world ? who.color : '#ffd84a');
+    ship = World.ship(pilot().ship, pilot().ship === 'Marsas' ? '#ffd84a' : who.color);
     ship.group.rotation.z = G.angle;
     input.pointerAngle = G.angle;
     showPlanet();
     beam.outer.material.color.set(w.core.color);
     beam.core.material.color.set(w.core.color);
+    raiseRealm();
     ui();
-    if (G.forming) toast(fallen ? `Life vanished from ${who.planet}. It is returning, and ${who.name} with it…` : `Guard ${who.planet}. Life is forming…`, w.core.color, 4);
+    if (G.world === HOME && !G.saved) toast('Maelon is imprisoned here. Raise Ertumal to break the Black Crystal!', '#c9a0ff', 5);
+    else if (G.forming) toast(fallen ? `Life vanished from ${who.planet}. It is returning, and ${who.name} with it…` : `Guard ${who.planet}. Life is forming…`, w.core.color, 4);
     else toast(`${who.name} · Planet ${who.planet}${G.saved ? ' is at peace' : ''}`, w.core.color, 4);
+  }
+
+  // Andromeda: the other guardians fly with you, and Maelon waits in the prison
+  function raiseRealm() {
+    realmClear();
+    if (G.world !== HOME) return;
+    const spots = [[-1.25, 1.1], [-0.8, 2.2], [-0.3, 3.1], [0.55, 2.7], [1.1, 1.4]];
+    WORLDS.map(w => GUARDIANS[w.g]).filter(g => g.ship !== 'Marsas' && g.ship !== 'Yird').forEach((g, i) => {
+      const s = World.ally(g.ship, g.color);
+      s.body.position.y = ORBIT + spots[i][1];
+      allies.push({ ...s, color: g.color, angle: spots[i][0], cool: rand(0.3, 1.2) });
+      s.group.rotation.z = spots[i][0];
+    });
+    if (G.saved) return;
+    const cell = World.ally('Yird', '#ffffff');
+    const bars = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 0), new THREE.MeshBasicMaterial({ color: 0x8a2cff, wireframe: true }));
+    cell.body.position.y = ORBIT;
+    cell.body.add(bars);
+    cell.group.position.set(-World.view.w * 0.27, 5.5 - ORBIT, -1);
+    prison = { ...cell, bars };
+  }
+  function realmClear() {
+    allies.forEach(a => World.remove(a.group));
+    if (prison) World.remove(prison.group);
+    allies = []; prison = null;
+  }
+
+  function updateRealm(dt, time) {
+    if (prison) { prison.bars.rotation.y += dt * 0.6; prison.bars.rotation.x += dt * 0.3; }
+    for (const s of allies) {
+      s.group.rotation.z = s.angle + Math.sin(time * 0.7 + s.angle * 4) * 0.09;
+      if ((s.cool -= dt) > 0 || G.forming) continue;
+      const from = s.body.getWorldPosition(V(0, 0));
+      if (boss && G.lumeo && Math.random() < 0.6) {      // the White Crystal lets every guardian wound Prarb
+        const mesh = World.missile(s.color);
+        mesh.position.copy(from);
+        missiles.push({ mesh, type: 'ally', color: s.color, vel: boss.model.group.position.clone().sub(from).normalize().multiplyScalar(13), life: 3 });
+      } else {
+        const near = asteroids.filter(a => !a.dead && onScreen(a)).sort((a, b) => a.mesh.position.distanceToSquared(from) - b.mesh.position.distanceToSquared(from))[0];
+        if (near) homing(from, near, s.color);
+      }
+      s.cool = rand(0.8, 1.5);
+    }
   }
 
   // life is absent on a fallen planet until it forms again
@@ -94,6 +135,7 @@
     pickups.forEach(p => World.remove(p.mesh));
     if (boss) removeBoss();
     closePortal();
+    realmClear();
     asteroids = []; missiles = []; shields = []; pickups = [];
     trip = null; cine.hidden = true;
     World.restore(); ship.group.visible = true;
@@ -104,9 +146,9 @@
   const saveRun = () => {
     const data = pick(G, RUN_KEYS);
     data.planets = { ...G.planets, [G.world]: pick(G, PLANET_KEYS) };
-    store.set('save2.' + G.mode, data);
+    store.set('save3.' + G.mode, data);
   };
-  const forgetRun = mode => { store.set('save2.' + mode, null); store.set('save.' + mode, null); };
+  const forgetRun = mode => store.set('save3.' + mode, null);
 
   const fireInterval = () => 0.5 - CRYSTALS.slice(0, G.frags).reduce((s, c) => s + (c.fire || 0), 0);
   const shipSpeed = () => 200 + CRYSTALS.slice(0, G.frags).reduce((s, c) => s + (c.speed || 0), 0);
@@ -188,6 +230,7 @@
     beam.group.visible = false;
     World.laser.visible = false;
     closePortal();
+    realmClear();
     shields.forEach(s => World.remove(s.mesh));
     shields = [];
     ship.group.visible = true;
@@ -290,7 +333,7 @@
       G.lumeo = true;
       G.energy += 2000;
       saveRun();
-      startCinema('core');
+      startCinema(G.world === HOME ? 'white' : 'core');
       return;
     }
     const c = CRYSTALS[G.frags], shield = shieldList()[G.frags];
@@ -476,6 +519,11 @@
     model.group.position.set(0, World.view.top + 4, 0);
     boss = { id: def.style, def, model, hp: def.hp * (G.mode === 'endless' ? 1 + G.bossesDone * 0.3 : 1), t: 0, throwT: 3, soakT: 8, soaking: 0, frozen: 0, tether: World.tether(def.color) };
     boss.max = boss.hp;
+    if (def.final) {   // the Black Crystal in his hand
+      const stone = World.crystal('#4a0a8a', 0.6);
+      stone.position.set(def.size * 1.25, -def.size * 0.5, 0.5);
+      model.group.add(stone);
+    }
     boss.tether.visible = false;
     Sound.boss();
     toast(`${def.name} has entered the ${guardian().galaxy}!`, def.color, 4);
@@ -490,6 +538,10 @@
   // only the guardian's own missiles may call this: shields, beam and portal cannot harm the main enemies
   function hurtBoss(n) {
     if (!boss) return;
+    if (boss.def.final && !G.lumeo) {   // nothing but the White Crystal can harm him
+      if (!(G.time < boss.warned)) { boss.warned = G.time + 6; toast('The Black Crystal shields Prarb. Raise Ertumal!', '#c9a0ff'); }
+      return;
+    }
     boss.hp -= n;
     if (boss.hp > 0) return;
     const p = boss.model.group.position.clone(), color = boss.def.color, name = boss.def.name.split(',')[0];
@@ -557,7 +609,7 @@
       mesh.rotation.z = G.angle + angleOff;
       missiles.push({ mesh, type, color, vel: d.multiplyScalar(type === 'seek' ? 11 : 15), pierce: type === 'seek' ? 3 : 0, seen: new Set(), life: 3 });
     };
-    add('normal', G.world ? guardian().color : '#ffae40', 0);
+    add('normal', shipName() === 'Marsas' ? '#ffae40' : pilot().color, 0);
     if (G.frags >= 5 && G.shots % 3 === 0) add('blast', planet().shields[4].color, 0.09);
     if (G.frags >= 6 && G.shots % 4 === 0) add('seek', planet().shields[5].color, -0.09);
     World.burst(onOrbit(G.angle, ORBIT + 0.5), '#ffcc66', 4, 1.5, 0.2, 0.35);
@@ -568,6 +620,13 @@
     for (const m of missiles) {
       m.life -= dt;
       const p = m.mesh.position;
+      if (m.type === 'ally') {
+        p.addScaledVector(m.vel, dt);
+        m.mesh.rotation.z = Math.atan2(-m.vel.x, m.vel.y);
+        World.spark(p, m.color, 0, 0, 0, 0.2, 0.25);
+        if (boss && p.distanceTo(boss.model.group.position) < boss.def.size * 1.3) { hurtBoss(1); m.life = 0; }
+        continue;
+      }
       if (m.type === 'homing') {
         const t = m.target;
         if (!t.dead) m.vel.lerp(t.mesh.position.clone().sub(p).normalize().multiplyScalar(17), Math.min(1, dt * 8));
@@ -610,8 +669,8 @@
   function toggleBeam() {
     if (screen !== 'playing' || !G.lumeo) return;
     G.beamOn = !G.beamOn;
-    if (G.beamOn) { Sound.shield(); toast(`Beam of ${planet().core.name} active · ${beamsOn() + (G.saved ? 0 : 1)}/7`, planet().core.color); }
-    else Sound.tick();
+    if (G.beamOn) { Sound.shield(); toast(`Beam of ${planet().core.name} active · ${beamsOn()}/6`, planet().core.color); }
+    else { closePortal(); Sound.tick(); }
     saveRun();
   }
 
@@ -630,10 +689,15 @@
   }
 
   const portalColor = () => (G.world ? planet().core.color : '#7a3cff');
-  // open from the very beginning, so the guardian chooses which planet to help first
+  // the core power opens it: the planet must be saved and its beam lit
   function openPortal() {
     if (screen !== 'playing') return;
     if (portal) { closePortal(); Sound.tick(); return; }
+    if (!G.saved || !G.beamOn) {
+      Sound.denied();
+      toast(!G.lumeo ? `The portal needs the power of ${planet().core.name}, the core crystal` : !G.saved ? `Defeat the enemy of ${planetName()} first` : 'Light the crystal beam first (F)', planet().core.color, 2.2);
+      return;
+    }
     const mesh = World.glow(portalColor(), 1, 0.95);
     mesh.position.set(0, 3, 0);
     World.scene.add(mesh);
@@ -689,6 +753,7 @@
 
   const worldStatus = i => {
     const p = planetRecord(i), w = WORLDS[i], who = GUARDIANS[w.g];
+    if (i === HOME && !p?.visited) return andromedaOpen() ? ['r', 'Open · Prarb awaits'] : ['r', `Sealed · ${beamsOn()}/6 beams active`];
     if (p?.saved) return p.beamOn ? ['g', `Saved · ${w.core.name} beam active`] : ['g', 'Saved · beam is off'];
     if (p?.lumeo) return ['r', `${w.core.name} found · enemy remains`];
     if (p?.visited) return ['r', `${p.frags}/6 fragments of ${w.core.name}`];
@@ -700,10 +765,10 @@
     const cards = WORLDS.map((w, i) => {
       if (i === G.world) return '';
       const who = GUARDIANS[w.g], [cls, text] = worldStatus(i);
-      return `<button data-a="w${i}" class="btn world" style="--c:${who.color}"><b>${who.galaxy}</b>${who.name}<small>Planet ${who.planet} · Ship ${who.ship}</small>
+      return `<button data-a="w${i}" ${i === HOME && !andromedaOpen() ? 'disabled' : ''} class="btn world" style="--c:${who.color}"><b>${who.galaxy}</b>${who.name}<small>Planet ${who.planet} · Ship ${who.ship}</small>
         <small class="${cls}">${text}</small></button>`;
     }).join('');
-    panel(`<h2>Where does the portal lead?</h2><p class="dim">Beams active: ${beamsOn()}/7</p><div class="cards">${cards}</div>
+    panel(`<h2>Where does the portal lead?</h2><p class="dim">Beams active: ${beamsOn()}/6</p><div class="cards">${cards}</div>
       <div class="row">${btn('stay', 'Stay here')}</div>`, 'wide');
     const map = { stay: () => { close(); screen = 'travel'; trip = { phase: 'out', t: 0 }; } };
     WORLDS.forEach((w, i) => { map['w' + i] = () => startTunnel(i); });
@@ -723,6 +788,7 @@
 
   function arrive(index) {
     G.planets[G.world] = pick(G, PLANET_KEYS);
+    const first = !G.planets[index];
     clearBattle();
     G.world = index;
     Object.assign(G, freshPlanet(), G.planets[index] || {});
@@ -733,6 +799,7 @@
     saveRun();
     trip = { phase: 'out', t: 0 };
     screen = 'travel';
+    if (index === HOME && first) startCinema('awaken');
   }
 
   function updateTravel(dt) {
@@ -858,9 +925,10 @@
     G.tested = true;
     WORLDS.forEach((w, i) => {
       if (i !== G.world) G.planets[i] = { ...freshPlanet(), frags: 6, lumeo: true, saved: true, beamOn: true, visited: true, pop: 800e6, best: 800e6, bossesDone: w.enemies.length };
+      if (i === HOME && i !== G.world) delete G.planets[i];
     });
     saveRun();
-    toast('The other six planets are saved and beaming', '#fff');
+    toast('The other planets are saved and beaming. Andromeda is left for you.', '#fff');
   });
   $('t-master').addEventListener('change', e => {
     test.noMaster = e.target.checked;
@@ -894,7 +962,7 @@
     else if (input.mouse) G.angle += clamp(input.pointerAngle - G.angle, -rate * dt, rate * dt);
     G.angle = clamp(G.angle, -MAX_ANGLE, MAX_ANGLE);
     ship.group.rotation.z = G.angle;
-    ship.core.material.color.set(G.stun ? '#ff3030' : G.lumeo ? planet().core.color : G.world ? guardian().color : '#ffe9a0');
+    ship.core.material.color.set(G.stun ? '#ff3030' : G.lumeo ? planet().core.color : shipName() === 'Marsas' ? '#ffe9a0' : pilot().color);
     ship.group.visible = !G.stun || Math.floor(time * 14) % 2 === 0;
 
     if ((input.fire || k.Space) && G.cool <= 0 && !G.stun) shoot();
@@ -930,17 +998,19 @@
     const roster = planet().enemies;
     if (!boss && !G.forming && !G.pendingCrystal) {
       const at = BOSS_AT[roster.length][G.bossesDone];
-      if (G.mode === 'endless') { if (G.time > G.bossAt) summon(roster[G.bossesDone % roster.length]); }
+      if (G.world === HOME) { if (!G.saved && !G.bossesDone) summon(roster[0]); }
+      else if (G.mode === 'endless') { if (G.time > G.bossAt) summon(roster[G.bossesDone % roster.length]); }
       else if (at !== undefined && (at === 7 ? G.lumeo : G.frags >= at)) summon(roster[G.bossesDone]);
     }
-    if (!G.saved && G.lumeo && (G.mode === 'endless' || G.bossesDone >= roster.length)) {
+    if (!G.saved && G.lumeo && ((G.mode === 'endless' && G.world !== HOME) || G.bossesDone >= roster.length)) {
       G.saved = true;
       G.score += 10000;
       saveRun();
       Sound.crystal();
-      toast(`${planetName()} is saved! Light its beam (F), then open a portal (8, E)`, planet().core.color, 7);
+      if (G.world !== HOME) toast(`${planetName()} is saved! Light its beam (F), then open a portal (8, E)`, planet().core.color, 7);
+      else G.winT = 2.5;
     }
-    if (!G.won && G.saved && G.beamOn && beamsOn() === 7) { startCinema('finale'); return; }
+    if (G.world === HOME && G.saved && !G.won && (G.winT = (G.winT || 0) - dt) <= 0) { if (prison) { World.remove(prison.group); prison = null; } startCinema('freed'); return; }
     if (boss) updateBoss(dt, time);
     if (screen !== 'playing') return;
 
@@ -990,6 +1060,7 @@
 
     updateMissiles(dt);
     updateShields(dt, time);
+    updateRealm(dt, time);
     updateBeam(dt, time);
     if (portal) updatePortal(dt);
 
@@ -1023,8 +1094,10 @@
     bar.innerHTML = '';
     if (!G) return;
     const list = unlocked().map(s => ({ ...s, run: () => cast(s.id) }));
-    list.push({ id: 'portal', key: 8, color: G.world ? planet().core.color : '#9a6cff', name: 'Portal', cost: 0, cooldown: 0, run: openPortal });
-    if (G.lumeo) list.push({ id: 'beam', key: 'F', color: planet().core.color, name: `${planet().core.name} crystal beam`, cost: 0, cooldown: 0, run: toggleBeam });
+    if (G.lumeo) {
+      list.push({ id: 'portal', key: 8, color: G.world ? planet().core.color : '#9a6cff', name: 'Portal', cost: 0, cooldown: 0, run: openPortal });
+      list.push({ id: 'beam', key: 'F', color: planet().core.color, name: `${planet().core.name} crystal beam`, cost: 0, cooldown: 0, run: toggleBeam });
+    }
     for (const s of list) {
       const b = document.createElement('button');
       b.className = 'shield';
@@ -1079,13 +1152,13 @@
     $('streak').className = G.streak >= 3 ? 'r' : 'g';
     set('destroyed', String(G.destroyed));
     set('growth', growthPct() + '%');
-    set('ext', `Beams ${beamsOn()}/7` + (G.mode === 'endless' ? ` · Extinctions ${G.extinctions}/3` : ''));
+    set('ext', `Beams ${beamsOn()}/6` + (G.mode === 'endless' ? ` · Extinctions ${G.extinctions}/3` : ''));
     for (const s of [...unlocked(), { id: 'portal', cost: 0, cooldown: 0 }, { id: 'beam', cost: 0, cooldown: 0 }]) {
       const el = $('sh-' + s.id);
       if (!el) continue;
       const cd = G.cooldowns[s.id] || 0;
       el.querySelector('i').style.height = (s.cooldown ? (cd / s.cooldown) * 100 : 0) + '%';
-      el.classList.toggle('ready', test.free || s.id === 'portal' || s.id === 'master' || (!cd && G.energy >= s.cost && !forming));
+      el.classList.toggle('ready', s.id === 'portal' ? G.saved && G.beamOn : test.free || s.id === 'master' || (!cd && G.energy >= s.cost && !forming));
       el.classList.toggle('on', s.id === 'beam' ? G.beamOn : s.id === 'portal' ? !!portal : s.id === 'master' && shields.some(x => x.def.id === 'master'));
     }
     $('boss').hidden = !boss;
@@ -1170,7 +1243,7 @@
     panel(`<h2>The Guardians</h2><div class="map">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${[5, 0, 1, 2, 4, 6].map(at).join(' ')}"/></svg>
       ${GUARDIANS.map(g => `<div class="guardian${g.fallen ? ' fallen' : ''}" style="left:${g.x}%;top:${g.y}%;--c:${g.color}">
-        <i></i><div>${g.fallen ? '<strong class="r">No guardian! Life vanished!</strong>' : ''}
+        <i></i><div>${g.fallen ? '<strong class="r">Imprisoned! Life vanished!</strong>' : ''}
         <b>${g.name}</b><span>${g.fallen ? 'Was protector' : 'Protector'} of planet ${g.planet}</span><span>Ship: ${g.ship}</span><span>${g.galaxy}</span><span class="r">Enemy: ${g.enemy}</span></div></div>`).join('')}
       </div><div class="row">${btn('next', 'Continue', 'primary')}</div>`, 'wide');
     on({ next });
@@ -1196,8 +1269,8 @@
     panel(`<h2>Controls</h2><div class="text"><dl>
       <dt>Move your ship</dt><dd>Mouse, or ← → / A D</dd><dt>Fire</dt><dd>Hold left mouse or Space</dd>
       <dt>Shields</dt><dd>Keys 1–7, or click them</dd><dt>Crystal beam</dt><dd>F or right click, on / off (needs the core crystal)</dd>
-      <dt>Portal</dt><dd>Key 8, on / off, from the very beginning</dd><dt>Enter the portal</dt><dd>E, while a portal is open</dd><dt>Test tools</dt><dd>T</dd><dt>Pause · Sound</dt><dd>P or Esc · M</dd></dl>
-      <p>Save all seven planets and keep all seven crystal beams lit to end the story. Each planet keeps its progress while you are away.</p><p>Only your ship’s missiles can destroy the main enemies. Shields, the beam and the portal cannot harm them.</p><p>Small asteroids cannot hurt your ship. Bigger ones stun it. A planet can survive only four hits, ever: the fifth destroys it and your ship, and the game is over.</p></div>
+      <dt>Portal</dt><dd>Key 8, on / off, once the planet is saved and its beam is lit</dd><dt>Enter the portal</dt><dd>E, while a portal is open</dd><dt>Test tools</dt><dd>T</dd><dt>Pause · Sound</dt><dd>P or Esc · M</dd></dl>
+      <p>Save six planets and light their beams to break the seal on Andromeda, where Prarb holds Maelon. Each planet keeps its progress while you are away.</p><p>Only your ship’s missiles can destroy the main enemies. Shields, the beam and the portal cannot harm them.</p><p>Small asteroids cannot hurt your ship. Bigger ones stun it. A planet can survive only four hits, ever: the fifth destroys it and your ship, and the game is over.</p></div>
       <div class="row">${btn('next', 'Back', 'primary')}</div>`);
     on({ next });
   }
@@ -1231,7 +1304,7 @@
     input.fire = false;
     $('hud').hidden = true;
     panel(`<h2 class="y">The Greatest Guardian</h2>
-      <div class="text"><p>Seven beams became one. The deceiver’s black crystal almost took shape, until Ertumal arrived in time. The mighty White Crystal now protects every world, and for the first time since Maelon the guardians are free.</p>${stats()}</div>
+      <div class="text"><p>Ertumal rose in time. The mighty White Crystal broke the Black Crystal, Prarb is gone, and Maelon, the greatest guardian the universe has ever seen, is free. The guardians stand together again.</p>${stats()}</div>
       <div class="row">${btn('go', 'Explore freely', 'primary')}${btn('menu', 'Main menu')}</div>`);
     on({ menu: title, go: () => { $('hud').hidden = false; resume(); } });
   }
@@ -1251,9 +1324,11 @@
   }
   function endCinema() {
     cine.hidden = true;
-    if (cineKind === 'finale') { G.won = true; saveRun(); victory(); return; }
+    if (cineKind === 'freed') { G.won = true; saveRun(); victory(); return; }
     $('hud').hidden = false;
+    if (cineKind === 'awaken') { screen = 'travel'; toast('Maelon is imprisoned here. Raise Ertumal to break the Black Crystal!', '#c9a0ff', 5); return; }
     screen = 'playing';
+    if (cineKind === 'white') { toast('The White Crystal is risen. Now Prarb can be defeated!', '#ffffff', 6); return; }
     toast(`F: ${planet().core.name} crystal beam · ${planet().master} is awake`, planet().core.color, 6);
   }
   const skipCinema = () => { if (screen === 'cinema' && cineT > 1.5) endCinema(); };
@@ -1264,13 +1339,15 @@
     const w = (cine.width = window.innerWidth), h = (cine.height = window.innerHeight), g = cine.getContext('2d');
     g.fillStyle = '#02010a'; g.fillRect(0, 0, w, h);
     g.textAlign = 'center';
-    (cineKind === 'core' ? coreScene : finaleScene)(g, w / 2, h / 2, Math.min(w, h) * 0.36, cineT);
+    const scene = cineKind === 'core' ? coreScene : finaleScene;
+    // 'white' and 'freed' pick the story up where the awakening left it
+    scene(g, w / 2, h / 2, Math.min(w, h) * 0.36, cineT + ({ white: 9, freed: 14 }[cineKind] || 0));
     g.globalAlpha = 1; g.shadowBlur = 0; g.globalCompositeOperation = 'source-over';
     if (screen === 'cinema' && cineT > 1.5) {
       g.fillStyle = '#ffffff70'; g.font = '10px Michroma, sans-serif';
       g.fillText('CLICK OR SPACE TO SKIP', w / 2, h - 16);
     }
-    if (cineT > (cineKind === 'core' ? 9 : 20)) endCinema();
+    if (cineT > { core: 9, awaken: 12, white: 11, freed: 9 }[cineKind]) endCinema();
   }
 
   function glowAt(g, x, y, r, color, alpha = 1) {
@@ -1347,9 +1424,9 @@
     if (t > 2.2 && t < 3) { g.globalAlpha = 1 - (t - 2.2) / 0.8; g.fillStyle = '#fff'; g.fillRect(0, 0, cine.width, cine.height); }
   }
 
-  // seven beams meet: first a black deceiver, then Ertumal turns it into the White Crystal
+  // six beams make a black deceiver; later Ertumal turns it into the White Crystal
   function finaleScene(g, cx, cy, s, t) {
-    const last = 1;   // Naboo, home of Ertumal
+    const last = HOME, waking = cineKind === 'awaken', freed = cineKind === 'freed';
     const others = WORLDS.map((w, i) => i).filter(i => i !== last);
     const order = [last, ...others];
     const at = i => { const a = -Math.PI / 2 + (order.indexOf(i) * Math.PI * 2) / 7; return [cx + Math.cos(a) * s * 1.35, cy + Math.sin(a) * s * 1.08]; };
@@ -1358,7 +1435,7 @@
     WORLDS.forEach((w, i) => {
       const [x, y] = at(i), color = w.core.color, show = clamp(t - order.indexOf(i) * 0.25, 0, 1) * (1 - born);
       if (!show) return;
-      const reach = i === last ? clamp((t - 9.5) / 1.6, 0, 1) : clamp((t - 2.5) / 2.5, 0, 1);
+      const reach = i === last ? (waking ? 0 : clamp((t - 9.5) / 1.6, 0, 1)) : clamp((t - 2.5) / 2.5, 0, 1);
       g.globalCompositeOperation = 'lighter';
       if (reach) {
         const ex = x + (cx - x) * reach, ey = y + (cy - y) * reach;
@@ -1376,7 +1453,7 @@
       caption(g, GUARDIANS[w.g].planet, x, y + s * 0.22, s * 0.055, color, show);
     });
     // the dark spark and the deceiver
-    const dark = clamp((t - 5) / 1.5, 0, 1) * (1 - clamp((t - 11) / 1, 0, 1));
+    const dark = clamp((t - 5) / 1.5, 0, 1) * (waking ? 1 : 1 - clamp((t - 11) / 1, 0, 1));
     if (dark) {
       glowAt(g, cx, cy, s * 0.75 * dark, '#6a18c0', 0.9);
       g.strokeStyle = '#c070ff'; g.lineWidth = 2; g.globalAlpha = dark;
@@ -1388,9 +1465,12 @@
       }
       g.globalAlpha = 1;
       gem(g, cx, cy, s * 0.45 * clamp((t - 6.2) / 1.5, 0, 1) * dark, '#08020f', t, true);
-      caption(g, 'The Black Crystal… the deceiver', cx, cy + s * 1.5, s * 0.08, '#b060ff', Math.min(t - 7, 11 - t));
+      if (waking) {
+        caption(g, 'Prarb awakens with the Black Crystal', cx, cy + s * 1.5, s * 0.075, '#b060ff', t - 7);
+        caption(g, 'Maelon is his prisoner', cx, cy - s * 0.68, s * 0.075, '#ffffff', t - 8.5);
+      }
     }
-    caption(g, 'Ertumal!', cx, cy + s * 1.5, s * 0.1, '#ffffff', Math.min(t - 9.5, 12 - t) * 2);
+    if (!waking) caption(g, 'Ertumal!', cx, cy + s * 1.5, s * 0.1, '#ffffff', Math.min(t - 9.5, 12 - t) * 2);
     if (born) {
       g.globalCompositeOperation = 'lighter';
       raysAt(g, cx, cy, s * 4, '#bfd8ff', t * 0.18, 24, born * 0.16);
@@ -1402,8 +1482,8 @@
       });
       g.globalCompositeOperation = 'source-over';
       gem(g, cx, cy + Math.sin(t * 1.6) * 6, s * 0.72 * born, '#e8f2ff', t * 1.2);
-      caption(g, 'The mighty White Crystal', cx, cy - s * 1.15, s * 0.13, '#ffffff', t - 14);
-      caption(g, 'Protector of every world', cx, cy + s * 1.2, s * 0.08, '#cfe4ff', t - 15.5);
+      caption(g, freed ? 'Maelon is free' : 'The mighty White Crystal', cx, cy - s * 1.15, s * 0.13, '#ffffff', t - 14);
+      caption(g, freed ? 'The guardians stand together again' : 'Now Prarb can be defeated', cx, cy + s * 1.2, s * 0.08, '#cfe4ff', t - 15.5);
     }
     const bang = t > 12 ? 1 - (t - 12) / 1.4 : 0;
     if (bang > 0) { g.globalAlpha = bang; g.fillStyle = '#fff'; g.fillRect(0, 0, cine.width, cine.height); }

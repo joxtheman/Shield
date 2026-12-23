@@ -39,13 +39,13 @@ const CRYSTALS = [
 const CORE_AT = 1e9;
 
 const GUARDIANS = [
-  { name: 'Edek, the White Guardian', planet: 'Naboo', ship: 'Yird', galaxy: 'Andromeda Galaxy', enemy: 'Prarb', color: '#ffffff', x: 17, y: 17 },
+  { name: 'Maelon, the Forsaken Guardian', planet: 'Naboo', ship: 'Yird', galaxy: 'Andromeda Galaxy', enemy: 'Prarb', color: '#ffffff', x: 17, y: 17, fallen: true },
   { name: 'Dralix, the Red Guardian', planet: 'Tarantulon', ship: 'Varun', galaxy: 'Tadpole Galaxy', enemy: 'Murosam', color: '#ff3030', x: 52, y: 7 },
   { name: 'Procyon, the Blue Guardian', planet: 'Gallifrey', ship: 'Dal', galaxy: 'Triangulum Galaxy', enemy: 'Ozarox', color: '#2a7fff', x: 69, y: 27 },
-  { name: 'Arhanatos, the Green Guardian', planet: 'Endor', ship: 'Warinot', galaxy: 'Shield Cloud Galaxy', enemy: 'Gaembahl and Ronzun', color: '#4a7a3a', x: 34, y: 42, fallen: true },
+  { name: 'Arhanatos, the Green Guardian', planet: 'Endor', ship: 'Warinot', galaxy: 'Shield Cloud Galaxy', enemy: 'Gaembahl and Ronzun', color: '#4a7a3a', x: 34, y: 42 },
   { name: 'Alaister, the Purple Guardian', planet: 'Wormulon', ship: 'Bain', galaxy: 'Sombrero Galaxy', enemy: 'Vokrar and Bulesor', color: '#b455ff', x: 62, y: 60 },
   { name: 'Jorf, the Yellow Guardian', planet: 'Earth', ship: 'Marsas', galaxy: 'Milky Way Galaxy', enemy: 'Malug', color: '#ffd21e', x: 12, y: 68 },
-  { name: 'Andmari, the Turquoise Guardian', planet: 'Zenla', ship: 'Adunon', galaxy: 'Sagitta Astraeus Galaxy', enemy: 'Goadal and Matfiezur', color: '#2a8a88', x: 42, y: 82, fallen: true },
+  { name: 'Andmari, the Turquoise Guardian', planet: 'Zenla', ship: 'Adunon', galaxy: 'Sagitta Astraeus Galaxy', enemy: 'Goadal and Matfiezur', color: '#2a8a88', x: 42, y: 82 },
 ];
 
 // The seven playable planets. 0 is Earth; 1-6 use LOOKS[index - 1].
@@ -56,7 +56,7 @@ const WORLDS = [
     enemies: [{ name: 'Vokrar, soaker of life', color: '#ff2d55', style: 'vokrar', hp: 45, size: 1.1 }, { name: 'Bulesor, hurler of worlds', color: '#ff8a1e', style: 'bulesor', hp: 70, size: 1.35 }, { name: 'Malug', color: '#c02cff', style: 'malug', hp: 260, size: 1.8 }] },
   { g: 0, core: { name: 'Ertumal', color: '#ffffff' }, master: 'Aeternum Candidus',
     shields: [sh('Lacus Murum', 'barrier', '#9fe8ff'), sh('Aurora Fugare', 'push', '#d8f4a0'), sh('Tempus Lentum', 'slow', '#bcd0ff'), sh('Lancea Lucis', 'volley', '#ffe6f4'), sh('Porta Alba', 'teleport', '#e6e0ff'), sh('Oculus Caeli', 'vortex', '#a0ffd8')],
-    enemies: [{ name: 'Prarb', color: '#d8e6ff', style: 'malug', hp: 130, size: 1.5 }] },
+    enemies: [{ name: 'Prarb, keeper of the Black Crystal', color: '#8a2cff', style: 'malug', hp: 900, size: 1.9, final: true }] },
   { g: 1, core: { name: 'Regeum', color: '#ff2b2b' }, master: 'Imperium Sanguinis',
     shields: [sh('Cinis Vallum', 'burn', '#ff8a3a'), sh('Magma Repellere', 'push', '#ff5a1e'), sh('Speculum Ignis', 'reflect', '#ff3b6a'), sh('Flamma Sagitta', 'volley', '#ffb02a'), sh('Vorago Rubra', 'vortex', '#d9201e'), sh('Ira Draconis', 'destroy', '#ffd45a')],
     enemies: [{ name: 'Murosam', color: '#ff3030', style: 'bulesor', hp: 120, size: 1.45 }] },

@@ -13,7 +13,7 @@ Download the project and open `index.html` in a browser. It needs an internet co
 | Move your ship | Mouse, or ← → / A D |
 | Fire | Hold left mouse or Space |
 | Shields | 1–6, or click them |
-| Portal on/off (from the very beginning) | 8 |
+| Portal on/off (planet saved and beam lit) | 8 |
 | Enter an open portal | E |
 | Crystal beam on/off (needs the core crystal) | F or right click |
 | Skip a cutscene | Click or Space |
@@ -30,12 +30,12 @@ Download the project and open `index.html` in a browser. It needs an internet co
 
 ## Seven planets
 
-Open the portal (8), press **E** and choose where to help, in any order. Each planet starts from the beginning with its own guardian, ship, six shields and core crystal, and keeps its progress while you are away.
+Save a planet, light its beam (F), open the portal (8), press **E** and choose where to help next, in any order. Each planet starts from the beginning with its own guardian, ship, six shields and core crystal, and keeps its progress while you are away.
 
 | Planet | Guardian | Ship | Core crystal |
 |---|---|---|---|
 | Earth | Jorf, yellow | Marsas | Lumeo |
-| Naboo | Edek, white | Yird | Ertumal |
+| Naboo (Andromeda) | Maelon, the Forsaken Guardian | Yird | Ertumal |
 | Tarantulon | Dralix, red | Varun | Regeum |
 | Gallifrey | Procyon, blue | Dal | Alteram |
 | Wormulon | Alaister, purple | Bain | Traior |
@@ -44,7 +44,7 @@ Open the portal (8), press **E** and choose where to help, in any order. Each pl
 
 A planet is saved when it has its core crystal and its enemies are defeated. **Main enemies** can only be destroyed by your ship's missiles.
 
-**The ending:** save all seven planets and keep all seven crystal beams lit. The beams meet, the deceiving Black Crystal almost takes shape, and Ertumal turns it into the mighty White Crystal. Afterwards you can keep exploring.
+**The ending:** Andromeda stays sealed until six beams are lit. Their meeting creates the deceiving Black Crystal, and Prarb awakens with it, keeping Maelon in prison. Jorf leads all the guardians into battle. Nothing harms Prarb until you collect Naboo's six fragments and raise Ertumal, creating the mighty White Crystal. Then defeat Prarb, free Maelon and keep exploring.
 
 **Modes:** *Story* is the game above. *Endless* has slower growth, returning enemies, and ends after three extinctions. Progress is saved in your browser.
 

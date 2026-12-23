@@ -330,6 +330,8 @@
     const mesh = def.kind === 'vortex' ? World.glow(def.color, 1, 0.9) : World.shield(def.color, radius);
     if (def.kind === 'vortex') { mesh.position.set(0, 4.5, 0); World.scene.add(mesh); }
     shields.push({ def, mesh, radius, t: 0, life: def.duration || Infinity, fire: 0 });
+    // whatever is already on the rim or inside is destroyed at once (main enemies are not asteroids)
+    asteroids.forEach(a => { if (a.mesh.position.distanceTo(EARTH) <= radius + a.r + 0.3) vaporize(a, def.color); });
   }
 
   // the timeless master shield: raised by itself on every planet that has its core crystal

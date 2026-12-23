@@ -508,33 +508,54 @@ const World = (() => {
     return m;
   }
 
-  /* ---------- Marsas: a crescent ship that hugs its orbit ---------- */
-  function marsas() {
-    const g = new THREE.Group(), span = 0.34;
-    const gold = new THREE.MeshStandardMaterial({ color: 0xffd84a, emissive: 0x8a6500, metalness: 0.5, roughness: 0.35 });
-    const segs = 18;
-    for (let i = 0; i < segs; i++) {
-      const t = (i + 0.5) / segs - 0.5, a = Math.PI / 2 + t * span;
-      const thick = 0.035 + 0.11 * (1 - Math.abs(t) * 2);
-      const s = new THREE.Mesh(new THREE.BoxGeometry(ORBIT * span / segs * 1.15, thick, thick * 1.6), gold);
-      s.position.set(Math.cos(a) * ORBIT, Math.sin(a) * ORBIT, 0);
-      s.rotation.z = a - Math.PI / 2;
-      g.add(s);
+  /* ---------- the guardians' ships ---------- */
+  // outlines of one half of each hull (x, y); the other half is mirrored
+  const HULLS = {
+    Yird: [[[0, 0.55], [0.14, 0.05], [0.75, -0.32], [0.2, -0.14], [0, -0.3]]],
+    Varun: [[[0, 0.18], [0.16, 0.1], [0.34, 0.6], [0.4, 0.12], [0.68, -0.22], [0.2, -0.2], [0, -0.1]]],
+    Dal: [[[0, 0.75], [0.07, 0.2], [0.55, 0.02], [0.62, -0.22], [0.46, -0.08], [0.09, -0.08], [0, -0.34]]],
+    Warinot: [[[0, 0.42], [0.2, 0.2], [0.62, 0.26], [0.8, -0.02], [0.45, -0.24], [0.12, -0.12], [0, -0.26]]],
+    Bain: [[[0, 0.62], [0.09, 0.08], [0.42, 0.14], [0.46, 0.5], [0.58, 0.02], [0.36, -0.22], [0.1, -0.12], [0, -0.28]]],
+    Adunon: [[[0, 0.68], [0.24, 0.02], [0.72, -0.08], [0.3, -0.16], [0.38, -0.42], [0, -0.18]]],
+  };
+  let current = null;
+  function ship(name, color) {
+    if (current) scene.remove(current);
+    const g = new THREE.Group(), body = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.3, metalness: 0.5, roughness: 0.35 });
+    if (name === 'Marsas') {
+      const span = 0.34, segs = 18;
+      for (let i = 0; i < segs; i++) {
+        const t = (i + 0.5) / segs - 0.5, a = Math.PI / 2 + t * span;
+        const thick = 0.035 + 0.11 * (1 - Math.abs(t) * 2);
+        const s = new THREE.Mesh(new THREE.BoxGeometry(ORBIT * span / segs * 1.15, thick, thick * 1.6), mat);
+        s.position.set(Math.cos(a) * ORBIT, Math.sin(a) * ORBIT - ORBIT, 0);
+        s.rotation.z = a - Math.PI / 2;
+        body.add(s);
+      }
+      const pod = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.6, 8), mat);
+      pod.position.y = 0.22;
+      body.add(pod);
+    } else {
+      for (const half of HULLS[name]) {
+        const pts = half.concat(half.slice(1, -1).reverse().map(([x, y]) => [-x, y])).map(([x, y]) => new THREE.Vector2(x, y));
+        const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.1, bevelThickness: 0.05, bevelSize: 0.025, bevelSegments: 1 });
+        body.add(new THREE.Mesh(geo, mat));
+      }
+      const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      cockpit.position.set(0, 0.08, 0.18);
+      body.add(cockpit);
     }
-    // everything sits in one body so the ship can leave its orbit (portal travel)
-    const body = new THREE.Group();
-    const pod = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.6, 8), gold);
-    pod.position.set(0, ORBIT + 0.22, 0);
-    const core = glow(0xffe9a0, 1.3, 0.8);
-    core.position.set(0, ORBIT + 0.1, 0.1);
-    g.add(pod, core);
-    g.children.slice().forEach(o => { o.position.y -= ORBIT; body.add(o); });
+    const core = glow(color, 1.3, 0.7);
+    core.position.set(0, 0.1, 0.1);
+    body.add(core);
     body.position.y = ORBIT;
     g.add(body);
     g.position.copy(EARTH);
     scene.add(g);
+    current = g;
     shipParts = { group: g, body };
-    return { group: g, body, core, mat: gold };
+    return { group: g, body, core, mat };
   }
 
   /* ---------- crystals ---------- */
@@ -579,7 +600,7 @@ const World = (() => {
     g.add(core);
     g.visible = false;
     scene.add(g);
-    return { group: g, outer, inner };
+    return { group: g, outer, inner, core };
   }
   const laser = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 30, 0)]),
     new THREE.LineBasicMaterial({ color: 0xff3344, transparent: true, opacity: 0.35 }));
@@ -734,7 +755,7 @@ const World = (() => {
 
   return {
     EARTH, R, ORBIT, view, scene, camera, renderer, laser,
-    rock, rockMat, iceMat, cometMat, bolt, marsas, crystal, missile, beam, shield, boss, tether, glow, spark, burst, render,
+    rock, rockMat, iceMat, cometMat, bolt, ship, crystal, missile, beam, shield, boss, tether, glow, spark, burst, render,
     remove(o) { scene.remove(o); },
     quake(v) { shake = Math.min(1.4, shake + v); },
     flash() { earthMat.uniforms.flash.value = 1; },

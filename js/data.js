@@ -1,32 +1,42 @@
 /* The Legend Of Black Crystal - story and balance data. Edit numbers and text here. */
 'use strict';
 
+// Every planet has six shields. These numbers belong to the slot (key 1-6), the rest to the planet.
 // range = "shield units" from the planet surface
-const SHIELDS = [
-  { key: 1, id: 'green', color: '#6fd64a', name: 'Depriate Annoesco', effect: 'Creates a magical barrier that stops everything from passing in', look: 'An interwoven, green line of particles', range: 4, cost: 100, duration: 10, cooldown: 30 },
-  { key: 2, id: 'yellow', color: '#ffd21e', name: 'Severula Infectucio', effect: 'Teleports affected objects to a different dimension', look: 'A pure, golden stream of fragments', range: 5, cost: 200, duration: 15, cooldown: 60 },
-  { key: 3, id: 'red', color: '#ff2b2b', name: 'Extingium Dragori', effect: 'Reverses the direction of affected objects', look: 'A violent, red stream of magical mist', range: 6, cost: 400, duration: 20, cooldown: 90 },
-  { key: 4, id: 'blue', color: '#2277ff', name: 'Immunulsi Persoucio', effect: 'A shield of frosty energy that electrocutes and destroys nearby asteroids in an instant', look: 'Hidden jagged electrical spikes', range: 8, cost: 600, duration: 30, cooldown: 120 },
-  { key: 5, id: 'purple', color: '#c04cff', name: 'Ignitempra Consilicum', effect: 'Instant freeze blast on every asteroid on screen (not on the main enemies)', look: 'Invisible', range: 0, cost: 1000, duration: 0, cooldown: 150 },
-  { key: 6, id: 'turquoise', color: '#35d6d0', name: 'Defenactus Agoeum', effect: 'Instantly destroys every asteroid on screen (not the main enemies)', look: 'Invisible', range: 0, cost: 2000, duration: 0, cooldown: 180 },
-  { key: 7, id: 'lumeo', color: '#fff2a8', name: 'Scorem Perfecortus', effect: 'The timeless master shield: destroys everything on screen when raised, then everything that touches it. Stays until you lower it', look: 'Living golden light', range: 7, cost: 0, duration: 0, cooldown: 0 },
+const SLOTS = [
+  { cost: 100, duration: 10, cooldown: 30, range: 4 }, { cost: 200, duration: 15, cooldown: 60, range: 5 },
+  { cost: 400, duration: 20, cooldown: 90, range: 6 }, { cost: 600, duration: 30, cooldown: 120, range: 8 },
+  { cost: 1000, duration: 35, cooldown: 150, range: 7 }, { cost: 2000, duration: 40, cooldown: 180, range: 9 },
 ];
 
+// what a shield does
+const KINDS = {
+  barrier: { effect: 'A wall that stops asteroids and crumbles them', look: 'Interwoven lines of particles' },
+  teleport: { effect: 'Sends whatever touches it to another dimension', look: 'A pure stream of fragments' },
+  reflect: { effect: 'Reverses the direction of asteroids', look: 'A violent stream of magical mist' },
+  zap: { effect: 'Electrocutes and destroys nearby asteroids in an instant', look: 'Hidden jagged spikes' },
+  burn: { effect: 'A searing aura that burns asteroids away', look: 'Flickering embers' },
+  slow: { effect: 'Bends time, so every asteroid crawls', look: 'A slow, heavy haze' },
+  vortex: { effect: 'Opens a whirlpool high above that swallows asteroids', look: 'A spinning eye of light' },
+  freeze: { instant: true, effect: 'Instantly freezes every asteroid on screen', look: 'Invisible' },
+  destroy: { instant: true, effect: 'Instantly destroys every asteroid on screen', look: 'Invisible' },
+  push: { instant: true, effect: 'A shockwave that hurls every asteroid back into space', look: 'A ring of force' },
+  volley: { instant: true, effect: 'Looses a homing missile at every asteroid on screen', look: 'A burst of spears' },
+};
+
+const sh = (name, kind, color) => ({ name, kind, color });
+
+// Fragments of every planet: found at these populations, with these upgrades
 const CRYSTALS = [
-  { id: 'green', color: '#6fd64a', title: 'Green crystal fragment', at: 100e6, powers: ['Depriate Annoesco'] },
-  { id: 'yellow', color: '#ffc61e', title: 'Yellow crystal fragment', at: 200e6, powers: ['Severula Infectucio', 'Fire rate +0.1'], fire: 0.1 },
-  { id: 'red', color: '#ff3b4a', title: 'Red crystal fragment', at: 300e6, powers: ['Extingium Dragori', 'Laser pointer', 'Fire rate +0.1'], fire: 0.1 },
-  { id: 'blue', color: '#3b82ff', title: 'Blue crystal fragment', at: 400e6, powers: ['Immunulsi Persoucio', 'Guardian speed +50', 'Fire rate +0.1'], fire: 0.1, speed: 50 },
-  { id: 'purple', color: '#b455ff', title: 'Purple crystal fragment', at: 500e6, powers: ['Ignitempra Consilicum', 'Purple missile (explodes)', 'Guardian speed +50'], speed: 50 },
-  { id: 'turquoise', color: '#35d6d0', title: 'Turquoise crystal fragment', at: 600e6, powers: ['Defenactus Agoeum', 'Turquoise missile (seeks and pierces)', 'Guardian speed +50', 'Fire rate +0.1'], fire: 0.1, speed: 50 },
+  { at: 100e6, powers: [] },
+  { at: 200e6, powers: ['Fire rate +0.1'], fire: 0.1 },
+  { at: 300e6, powers: ['Laser pointer', 'Fire rate +0.1'], fire: 0.1 },
+  { at: 400e6, powers: ['Guardian speed +50', 'Fire rate +0.1'], fire: 0.1, speed: 50 },
+  { at: 500e6, powers: ['Exploding missile', 'Guardian speed +50'], speed: 50 },
+  { at: 600e6, powers: ['Seeking missile (pierces)', 'Guardian speed +50', 'Fire rate +0.1'], fire: 0.1, speed: 50 },
 ];
 
-const LUMEO_AT = 1e9;
-
-const CORE_CRYSTALS = [
-  { name: 'Lumeo', color: '#ffe14a' }, { name: 'Regeum', color: '#ff2b2b' }, { name: 'Alterem', color: '#1f8cff' },
-  { name: 'Traior', color: '#d24cff' }, { name: 'Silecto', color: '#4fe0e0' }, { name: 'Lagerio', color: '#7dff4a' },
-];
+const CORE_AT = 1e9;
 
 const GUARDIANS = [
   { name: 'Edek, the White Guardian', planet: 'Naboo', ship: 'Yird', galaxy: 'Andromeda Galaxy', enemy: 'Prarb', color: '#ffffff', x: 17, y: 17 },
@@ -38,18 +48,33 @@ const GUARDIANS = [
   { name: 'Andmari, the Turquoise Guardian', planet: 'Zenla', ship: 'Adunon', galaxy: 'Sagitta Astraeus Galaxy', enemy: 'Goadal and Matfiezur', color: '#2a8a88', x: 42, y: 82, fallen: true },
 ];
 
-// Rescue missions through the portal: the guardian (index in GUARDIANS) and the enemies to defeat.
-// style: how an enemy fights - vokrar (soaks life), bulesor (hurls rocks), malug (both)
-const MISSIONS = [
-  { g: 0, enemies: [{ name: 'Prarb', color: '#d8e6ff', style: 'malug', hp: 110, size: 1.5 }] },
-  { g: 1, enemies: [{ name: 'Murosam', color: '#ff3030', style: 'bulesor', hp: 100, size: 1.45 }] },
-  { g: 2, enemies: [{ name: 'Ozarox', color: '#2a7fff', style: 'vokrar', hp: 100, size: 1.4 }] },
-  { g: 4, enemies: [{ name: 'Vokrar', color: '#ff2d8a', style: 'vokrar', hp: 70, size: 1.2 }, { name: 'Bulesor', color: '#ff8a1e', style: 'bulesor', hp: 90, size: 1.4 }] },
-  { g: 3, enemies: [{ name: 'Gaembahl', color: '#7dff4a', style: 'bulesor', hp: 90, size: 1.4 }, { name: 'Ronzun', color: '#b6ff2a', style: 'vokrar', hp: 90, size: 1.3 }] },
-  { g: 6, enemies: [{ name: 'Goadal', color: '#4fe0e0', style: 'bulesor', hp: 100, size: 1.5 }, { name: 'Matfiezur', color: '#2affc8', style: 'malug', hp: 120, size: 1.6 }] },
+// The seven playable planets. 0 is Earth; 1-6 use LOOKS[index - 1].
+// enemy style: how it fights - vokrar (soaks life), bulesor (hurls rocks), malug (both)
+const WORLDS = [
+  { g: 5, core: { name: 'Lumeo', color: '#ffe14a' }, master: 'Scorem Perfecortus',
+    shields: [sh('Depriate Annoesco', 'barrier', '#6fd64a'), sh('Severula Infectucio', 'teleport', '#ffc61e'), sh('Extingium Dragori', 'reflect', '#ff3b4a'), sh('Immunulsi Persoucio', 'zap', '#3b82ff'), sh('Ignitempra Consilicum', 'freeze', '#b455ff'), sh('Defenactus Agoeum', 'destroy', '#35d6d0')],
+    enemies: [{ name: 'Vokrar, soaker of life', color: '#ff2d55', style: 'vokrar', hp: 45, size: 1.1 }, { name: 'Bulesor, hurler of worlds', color: '#ff8a1e', style: 'bulesor', hp: 70, size: 1.35 }, { name: 'Malug', color: '#c02cff', style: 'malug', hp: 260, size: 1.8 }] },
+  { g: 0, core: { name: 'Ertumal', color: '#ffffff' }, master: 'Aeternum Candidus',
+    shields: [sh('Lacus Murum', 'barrier', '#9fe8ff'), sh('Aurora Fugare', 'push', '#d8f4a0'), sh('Tempus Lentum', 'slow', '#bcd0ff'), sh('Lancea Lucis', 'volley', '#ffe6f4'), sh('Porta Alba', 'teleport', '#e6e0ff'), sh('Oculus Caeli', 'vortex', '#a0ffd8')],
+    enemies: [{ name: 'Prarb', color: '#d8e6ff', style: 'malug', hp: 130, size: 1.5 }] },
+  { g: 1, core: { name: 'Regeum', color: '#ff2b2b' }, master: 'Imperium Sanguinis',
+    shields: [sh('Cinis Vallum', 'burn', '#ff8a3a'), sh('Magma Repellere', 'push', '#ff5a1e'), sh('Speculum Ignis', 'reflect', '#ff3b6a'), sh('Flamma Sagitta', 'volley', '#ffb02a'), sh('Vorago Rubra', 'vortex', '#d9201e'), sh('Ira Draconis', 'destroy', '#ffd45a')],
+    enemies: [{ name: 'Murosam', color: '#ff3030', style: 'bulesor', hp: 120, size: 1.45 }] },
+  { g: 2, core: { name: 'Alteram', color: '#1f8cff' }, master: 'Aevum Infinitum',
+    shields: [sh('Horologium Morae', 'slow', '#7fc8ff'), sh('Arcus Voltaicus', 'zap', '#4a7bff'), sh('Glacies Subita', 'freeze', '#a8ecff'), sh('Annulus Aureus', 'barrier', '#ffcf6a'), sh('Saltus Temporis', 'teleport', '#8a9cff'), sh('Stellae Cadentes', 'volley', '#5ae0ff')],
+    enemies: [{ name: 'Ozarox', color: '#2a7fff', style: 'vokrar', hp: 120, size: 1.4 }] },
+  { g: 4, core: { name: 'Traior', color: '#d24cff' }, master: 'Regnum Venenum',
+    shields: [sh('Lutum Tenax', 'slow', '#b8e05a'), sh('Acidum Halitus', 'burn', '#9cff3a'), sh('Membrana Viva', 'barrier', '#e070e0'), sh('Gurges Paludis', 'vortex', '#a05aff'), sh('Spina Volans', 'volley', '#ff70c8'), sh('Pestis Ultima', 'destroy', '#d8ff70')],
+    enemies: [{ name: 'Vokrar', color: '#ff2d8a', style: 'vokrar', hp: 70, size: 1.2 }, { name: 'Bulesor', color: '#ff8a1e', style: 'bulesor', hp: 110, size: 1.4 }] },
+  { g: 3, core: { name: 'Lagerio', color: '#7dff4a' }, master: 'Silva Immortalis',
+    shields: [sh('Radix Murus', 'barrier', '#8fcf5a'), sh('Folium Acutum', 'volley', '#c8f06a'), sh('Ventus Silvae', 'push', '#7affc0'), sh('Spiritus Reditus', 'reflect', '#4ad87a'), sh('Fulgur Viride', 'zap', '#a8ff3a'), sh('Somnus Nemoris', 'freeze', '#d8ffd0')],
+    enemies: [{ name: 'Gaembahl', color: '#7dff4a', style: 'bulesor', hp: 80, size: 1.4 }, { name: 'Ronzun', color: '#b6ff2a', style: 'vokrar', hp: 110, size: 1.3 }] },
+  { g: 6, core: { name: 'Silecto', color: '#4fe0e0' }, master: 'Glacies Aeterna',
+    shields: [sh('Pruina Lenta', 'slow', '#c8ffff'), sh('Crystallum Speculum', 'reflect', '#70f0e0'), sh('Nix Mordax', 'burn', '#9ad8ff'), sh('Fulmen Marinum', 'zap', '#2affd0'), sh('Unda Borealis', 'push', '#6ab8ff'), sh('Zero Absolutum', 'freeze', '#e8ffff')],
+    enemies: [{ name: 'Goadal', color: '#4fe0e0', style: 'bulesor', hp: 90, size: 1.5 }, { name: 'Matfiezur', color: '#2affc8', style: 'malug', hp: 140, size: 1.6 }] },
 ];
 
-// How each rescue planet and its sky look (same order as MISSIONS)
+// How each rescue planet and its sky look (WORLDS 1-6)
 const LOOKS = [
   { // Naboo: emerald plains full of lakes, under a blue spiral
     seed: 11, scale: 2.6, sea: 0.5, seaColor: [12, 110, 150], land: [[70, 150, 80], [130, 190, 90], [200, 205, 160]], cap: 0, city: [180, 255, 230],

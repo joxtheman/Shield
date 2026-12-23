@@ -2,7 +2,7 @@
 
 > “Maelon was deceived and prevented from activating Ertumal on time… and all was lost!”
 
-A 3D space defence game for the browser. You are Jorf, the Yellow Guardian, and with your ancient ship Marsas you protect planet Earth.
+A 3D space defence game for the browser. Seven planets, seven guardians and seven ships. You begin as Jorf, the Yellow Guardian, flying Marsas around planet Earth.
 
 ## How to play
 
@@ -10,47 +10,47 @@ Download the project and open `index.html` in a browser. It needs an internet co
 
 | Action | Control |
 |---|---|
-| Move Marsas | Mouse, or ← → / A D |
+| Move your ship | Mouse, or ← → / A D |
 | Fire | Hold left mouse or Space |
-| Shields | 1–7, or click them |
-| Yellow crystal beam on/off (needs Lumeo) | F or right click |
-| Portal on/off (only while the beam is on) | 8 |
+| Shields | 1–6, or click them |
+| Portal on/off (from the very beginning) | 8 |
 | Enter an open portal | E |
+| Crystal beam on/off (needs the core crystal) | F or right click |
+| Skip a cutscene | Click or Space |
 | Test tools | T |
 | Pause | P or Esc |
 | Sound on/off | M |
 
 - Life must form before the population can grow. Each time all life is lost, it has to form again.
-- Small asteroids cannot hurt Marsas. Bigger ones stun it.
-- A planet survives only four hits, ever. The fifth blows it apart along with Marsas, and the game is over. The hit streak never resets.
-- A crystal fragment rises at every 100 million people, up to 600 million. Fly Marsas into it to collect it. It restores your lost population and clears your Earth hits, but not the hit streak.
-- At 1 billion people, with all six fragments, Lumeo rises.
+- Small asteroids cannot hurt your ship. Bigger ones stun it.
+- A planet survives only four hits, ever. The fifth blows it apart along with your ship, and the game is over. The hit streak never resets.
+- On every planet a crystal fragment rises at each 100 million people, up to 600 million. Fly into it to collect it. It restores your lost population and clears the planet's hits, but not the hit streak.
+- At 1 billion people, with all six fragments, the planet's core crystal rises.
+- The core crystal awakens the **timeless master shield** (key 7). It is always on, shoots storms of missiles at every asteroid, and stays on whenever you come back.
 
-**Modes:** *Story* leads to the Black Crystal and the final fight with Malug, and you can keep playing afterwards. *Endless* ends after three extinctions. Progress is saved in your browser when you collect a crystal or defeat a boss.
+## Seven planets
 
-## Other galaxies
+Open the portal (8), press **E** and choose where to help, in any order. Each planet starts from the beginning with its own guardian, ship, six shields and core crystal, and keeps its progress while you are away.
 
-Once you have Lumeo, switch on the beam (F), open the portal (8) and press **E**. Marsas flies into the portal and you choose which guardian to help. Defeat their enemies to save the planet. Two guardians are gone and their planets have no life; beating their enemies brings life back. Earth's numbers wait unchanged while you are away, and you return the same way (F, 8, E).
-
-**Main enemies** can only be destroyed by Marsas's missiles. Shields protect against their attacks, but shields, the beam and the portal cannot harm them.
-
-Each of those planets has its own look and sky, and keeps its own hit streak.
-
-## Shields
-
-| Key | Shield | Effect | Cost |
+| Planet | Guardian | Ship | Core crystal |
 |---|---|---|---|
-| 1 | Depriate Annoesco | Stops everything from passing in | 100 |
-| 2 | Severula Infectucio | Teleports objects to a different dimension | 200 |
-| 3 | Extingium Dragori | Reverses the direction of objects | 400 |
-| 4 | Immunulsi Persoucio | Electrocutes and destroys nearby asteroids | 600 |
-| 5 | Ignitempra Consilicum | Instantly freezes every asteroid on screen | 1000 |
-| 6 | Defenactus Agoeum | Instantly destroys every asteroid on screen | 2000 |
-| 7 | Scorem Perfecortus | Timeless master shield: clears the screen, then destroys all that touches it, until switched off | Free |
+| Earth | Jorf, yellow | Marsas | Lumeo |
+| Naboo | Edek, white | Yird | Ertumal |
+| Tarantulon | Dralix, red | Varun | Regeum |
+| Gallifrey | Procyon, blue | Dal | Alteram |
+| Wormulon | Alaister, purple | Bain | Traior |
+| Endor | Arhanatos, green | Warinot | Lagerio |
+| Zenla | Andmari, turquoise | Adunon | Silecto |
+
+A planet is saved when it has its core crystal and its enemies are defeated. **Main enemies** can only be destroyed by your ship's missiles.
+
+**The ending:** save all seven planets and keep all seven crystal beams lit. The beams meet, the deceiving Black Crystal almost takes shape, and Ertumal turns it into the mighty White Crystal. Afterwards you can keep exploring.
+
+**Modes:** *Story* is the game above. *Endless* has slower growth, returning enemies, and ends after three extinctions. Progress is saved in your browser.
 
 ## Test tools
 
-Press **T** (or use the pause menu) to speed up population growth (x2 to x10), jump to the next crystal, summon a boss, or make shields free with no cooldowns. A run that uses them does not count towards the best score.
+Press **T** (or use the pause menu) to speed up population growth (x2 to x10), jump to the next crystal, summon an enemy, make shields free, stop planets taking damage, or save the other six planets to try the ending. A run that uses them does not count towards the best score.
 
 ## The Legend
 
@@ -73,7 +73,7 @@ But those are only stories… or aren't they?
 | File | Contents |
 |---|---|
 | `index.html` | Page, HUD and styles |
-| `js/data.js` | Story text, shields, crystals and guardians |
+| `js/data.js` | Story text, planets, shields, crystals and guardians |
 | `js/game.js` | Game rules, input, bosses and menus |
 | `js/world.js` | 3D scene and effects |
 | `js/audio.js` | Generated sound and music |
